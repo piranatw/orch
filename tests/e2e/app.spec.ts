@@ -13,7 +13,7 @@ const setControl = (value: Record<string, unknown>) => {
 	writeFileSync(join(info().fixtures, 'control.json'), JSON.stringify(value));
 };
 
-const shotsDir = 'docs/screenshots/workspace-redesign';
+const shotsDir = 'test-results-e2e/screenshots';
 const errors: string[] = [];
 let page: Page;
 

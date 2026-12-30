@@ -15,18 +15,12 @@ coverage/
 prototypes/
 docs/screenshots/
 docs/captures/
-docs/specs/*.pdf
 screenshots/
 captures/
 
-# Local-only documentation, archived prompts & personal session notes
+# Local-only documentation & personal notes
 docs/local/
 *.local.md
-docs/RUNNING.md
-docs/HANDOFF.md
-docs/TASKS.md
-docs/IMPLEMENTATION_PLAN.md
-docs/specs/
 
 # Environment, secrets & local runtime data
 .env

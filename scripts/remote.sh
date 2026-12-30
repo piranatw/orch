@@ -4,7 +4,21 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-HOST=${ORCH_HOST:-ubuntu-desk-07}
+if [ -f .env.remote ]; then
+	while IFS='=' read -r k v; do
+		case "$k" in
+			ORCH_HOST) [ -z "${ORCH_HOST:-}" ] && ORCH_HOST=${v%$'\r'} ;;
+			ORCH_LOCAL_PORT) [ -z "${ORCH_LOCAL_PORT:-}" ] && ORCH_LOCAL_PORT=${v%$'\r'} ;;
+			ORCH_STATE) [ -z "${ORCH_STATE:-}" ] && ORCH_STATE=${v%$'\r'} ;;
+		esac
+	done < .env.remote
+fi
+
+HOST=${ORCH_HOST:-}
+if [ -z "$HOST" ]; then
+	echo "Set ORCH_HOST (e.g. ORCH_HOST=your-server make up) or define ORCH_HOST in .env.remote" >&2
+	exit 2
+fi
 LOCAL_PORT=${ORCH_LOCAL_PORT:-4318}
 STATE=${ORCH_STATE:-$HOME/.agent-workspace/tunnel}
 PID_FILE=$STATE/tunnel.pid
@@ -27,7 +41,21 @@ tunnel_pid() {
 
 case "${1:-}" in
 install)
-	rsync -a --exclude node_modules --exclude build --exclude .svelte-kit --exclude 'test-results*' ./ "$HOST:orch/"
+	rsync -a \
+		--exclude .git \
+		--exclude .github \
+		--exclude node_modules \
+		--exclude build \
+		--exclude .svelte-kit \
+		--exclude 'test-results*' \
+		--exclude playwright-report \
+		--exclude coverage \
+		--exclude prototypes \
+		--exclude docs/local \
+		--exclude docs/screenshots \
+		--exclude docs/captures \
+		--exclude '.env*' \
+		./ "$HOST:orch/"
 	remote <<'R'
 set -e
 cd ~/orch && npm install && npm run build

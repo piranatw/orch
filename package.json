@@ -7,7 +7,7 @@
 		"node": ">=22"
 	},
 	"scripts": {
-		"setup": "node scripts/launcher.mjs",
+		"setup": "node scripts/launcher/index.mjs",
 		"start": "node scripts/start.mjs",
 		"build": "vite build",
 		"dev": "vite dev",
@@ -17,7 +17,7 @@
 		"test:e2e": "playwright test",
 		"db:generate": "drizzle-kit generate",
 		"postinstall": "node scripts/postinstall.mjs",
-		"test:live": "node --import tsx scripts/live-check.ts"
+		"test:live": "node --import tsx tests/live/live-check.ts"
 	},
 	"dependencies": {
 		"@fontsource/ibm-plex-mono": "^5.3.2",

@@ -5,7 +5,7 @@ import { and, eq } from 'drizzle-orm';
 import { posix } from 'node:path';
 import type { Gate, PermissionMode, Project, RoleSpec, WorkflowDefinition, WorkspaceChoice } from '../../shared/types.ts';
 import * as t from '../db/schema.ts';
-import * as git from '../git/git.ts';
+import * as git from '../git/service.ts';
 import type { Machines } from '../hosts/registry.ts';
 import { confine } from '../security/paths.ts';
 import { redact } from '../security/redact.ts';

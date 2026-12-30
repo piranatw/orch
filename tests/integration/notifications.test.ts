@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../server/app.ts';
 import { loadConfig } from '../../server/config.ts';
 import { BUILTIN_WORKFLOWS } from '../../server/harness/presets.ts';
-import { sendmail, type Mail } from '../../server/notifications.ts';
+import { sendmail, type Mail } from '../../server/notifications/service.ts';
 import type { Fixtures } from '../fixtures/install.ts';
 import { until, useFixtures, type TestServer } from '../helpers.ts';
 

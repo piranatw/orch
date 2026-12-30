@@ -386,3 +386,9 @@ export interface QuotaWindow {
 	resetsAt: number | null;
 	observedAt: number;
 }
+
+export interface Change {
+	topic: 'run' | 'session' | 'event' | 'machine' | 'permission' | 'usage' | 'project' | 'skill' | 'workflow' | 'draft';
+	id: string;
+	runId?: string | null;
+}

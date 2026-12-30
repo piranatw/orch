@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Provider, Run, WorkflowDefinition } from '../../shared/types.ts';
 import { BUILTIN_WORKFLOWS, role } from '../../server/harness/presets.ts';
-import { threadOf } from '../../src/lib/chat.ts';
-import { locationOf } from '../../src/lib/tasks.ts';
+import { threadOf } from '../../src/lib/domain/chat.ts';
+import { locationOf } from '../../src/lib/domain/tasks.ts';
 import type { Fixtures } from '../fixtures/install.ts';
 import { startServer, until, useFixtures, type TestServer } from '../helpers.ts';
 

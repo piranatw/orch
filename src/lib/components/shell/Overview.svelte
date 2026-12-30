@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Skeleton from '$lib/components/app/Skeleton.svelte';
+	import Skeleton from '$lib/components/common/Skeleton.svelte';
 	import { tick, untrack } from 'svelte';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
@@ -10,15 +10,15 @@
 	import List from '@lucide/svelte/icons/list';
 	import type { FolderInfo } from '$shared/types';
 	import { api } from '$lib/api';
-	import { draft } from '$lib/draft.svelte';
+	import { draft } from '$lib/stores/draft.svelte';
 	import { ago } from '$lib/format';
 	import { projectFolders } from '$lib/folders';
-	import { ui } from '$lib/state.svelte';
-	import { BUCKETS, groupItems, locationOf, matches, projectTone, toneOf, type Item } from '$lib/tasks';
-	import { view } from '$lib/view.svelte';
-	import GetStarted from '$lib/components/workspace/GetStarted.svelte';
-	import Location from './Location.svelte';
-	import Worktrees from './Worktrees.svelte';
+	import { ui } from '$lib/stores/state.svelte';
+	import { BUCKETS, groupItems, locationOf, matches, projectTone, toneOf, type Item } from '$lib/domain/tasks';
+	import { view } from '$lib/stores/view.svelte';
+	import GetStarted from '$lib/components/common/GetStarted.svelte';
+	import Location from '$lib/components/task/WorktreePicker.svelte';
+	import Worktrees from '$lib/components/task/WorktreesPanel.svelte';
 
 	let { items }: { items: Item[] } = $props();
 

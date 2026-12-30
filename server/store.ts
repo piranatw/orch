@@ -4,19 +4,14 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { and, asc, eq, gt } from 'drizzle-orm';
-import type { EventRecord, Session, Status } from '../shared/types.ts';
+import type { Change, EventRecord, Session, Status } from '../shared/types.ts';
+export type { Change };
 import { TERMINAL_STATUSES } from '../shared/types.ts';
 import type { Db } from './db/index.ts';
 import * as t from './db/schema.ts';
 import { redact, redactValue } from './security/redact.ts';
 
 export const newId = (prefix: string) => `${prefix}-${randomUUID().slice(0, 12)}`;
-
-export interface Change {
-	topic: 'run' | 'session' | 'event' | 'machine' | 'permission' | 'usage' | 'project' | 'skill' | 'workflow' | 'draft';
-	id: string;
-	runId?: string | null;
-}
 
 export const MEMORY_SECTIONS = [
 	'overview',

@@ -6,7 +6,7 @@ import { PERMISSION_MODES, PROVIDERS, type Run, type RunSummary, type RunTree, t
 import type { App } from '../app.ts';
 import * as t from '../db/schema.ts';
 import { rolesOf } from '../engine/engine.ts';
-import * as git from '../git/git.ts';
+import * as git from '../git/service.ts';
 import { confine } from '../security/paths.ts';
 import { redact } from '../security/redact.ts';
 import { publicSession } from '../store.ts';

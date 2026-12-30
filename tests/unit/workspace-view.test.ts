@@ -1,8 +1,8 @@
 // How the overview and the conversation describe states that are awkward to stage end to end.
 import { describe, expect, it } from 'vitest';
 import type { EventRecord, RunSummary, Session } from '../../shared/types.ts';
-import { readable, threadOf } from '../../src/lib/chat.ts';
-import { bucketOf, locationOf, stateLabel } from '../../src/lib/tasks.ts';
+import { readable, threadOf } from '../../src/lib/domain/chat.ts';
+import { bucketOf, locationOf, stateLabel } from '../../src/lib/domain/tasks.ts';
 
 const idle = { asking: false, busy: false };
 

@@ -3,7 +3,7 @@
 	import { loginArgs, sshTarget } from '$shared/login';
 	import { PROVIDER_BINARY, PROVIDER_LABEL, type Provider } from '$shared/types';
 	import { api } from '$lib/api';
-	import { ui } from '$lib/state.svelte';
+	import { ui } from '$lib/stores/state.svelte';
 
 	let { machineId, provider, onclose }: { machineId: string; provider: Provider; onclose: () => void } = $props();
 	let dialog: HTMLDialogElement;
@@ -53,7 +53,7 @@
 	</div>
 	{#if terminal}
 		<div class="term">
-			{#await import('../workspace/Terminal.svelte') then module}
+			{#await import('$lib/components/tools/terminals/Terminal.svelte') then module}
 				<module.default sessionId={terminal} />
 			{/await}
 		</div>

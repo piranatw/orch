@@ -1,4 +1,4 @@
-import { ui } from './state.svelte.ts';
+import { ui } from './stores/state.svelte.ts';
 
 export class ApiError extends Error {
 	constructor(

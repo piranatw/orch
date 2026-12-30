@@ -2,7 +2,7 @@
 // Antigravity can only register MCP servers globally, so this stdio server forwards to the
 // Agent Workspace session that started agy, using the URL and token in its environment.
 // Outside such a session it offers no tools. Register once, if you want it:
-//   agy mcp add agent_workspace node /path/to/agent-workspace/scripts/agy-mcp-bridge.mjs
+//   agy mcp add agent_workspace node /path/to/orch/scripts/agy-mcp-bridge.mjs
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';

@@ -7,7 +7,7 @@ import { statusArgs } from '../../shared/login.ts';
 import { PROVIDERS, PROVIDER_LABEL, TERMINAL_STATUSES, type FolderInfo } from '../../shared/types.ts';
 import type { App } from '../app.ts';
 import * as t from '../db/schema.ts';
-import * as git from '../git/git.ts';
+import * as git from '../git/service.ts';
 import { parseDefinition } from '../harness/workflows.ts';
 import { confine } from '../security/paths.ts';
 import { newId, publicSession } from '../store.ts';

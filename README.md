@@ -247,7 +247,7 @@ npm run test:live      # Live smoke test against real installed CLIs (uses your 
 
 Automated unit, integration, and E2E tests use fake CLI fixtures that replay each provider's real event stream in an isolated temporary `AW_HOME` (never touching your live data). SSH tests launch a temporary loopback `sshd`.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for system architecture and internal design decisions.
+See [docs/architecture.md](docs/architecture.md) for system design and trust boundaries, [docs/deployment.md](docs/deployment.md) for remote server setup, and [docs/development.md](docs/development.md) for testing details.
 
 ---
 

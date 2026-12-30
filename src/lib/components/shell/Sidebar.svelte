@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Skeleton from '$lib/components/app/Skeleton.svelte';
+	import Skeleton from '$lib/components/common/Skeleton.svelte';
 	import { DropdownMenu } from 'bits-ui';
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import { attempt } from '$lib/api';
@@ -18,8 +18,8 @@
 	import Terminal from '@lucide/svelte/icons/terminal';
 	import Users from '@lucide/svelte/icons/users';
 	import Wand from '@lucide/svelte/icons/wand-sparkles';
-	import { ui } from '$lib/state.svelte';
-	import { projectTone, type Item } from '$lib/tasks';
+	import { ui } from '$lib/stores/state.svelte';
+	import { projectTone, type Item } from '$lib/domain/tasks';
 
 	let { items }: { items: Item[] } = $props();
 
