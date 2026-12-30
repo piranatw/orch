@@ -34,7 +34,7 @@ export async function startSshd(dir: string) {
 			'KbdInteractiveAuthentication no',
 			'UsePAM no',
 			'StrictModes no',
-			'Subsystem sftp /usr/libexec/sftp-server'
+			'Subsystem sftp internal-sftp'
 		]
 			.concat('')
 			.join('\n')
