@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orch setup</title>
+<style nonce="__NONCE__">
+:root{color-scheme:dark}
+body{margin:0;background:#111214;color:#ececef;font:14px/1.6 Inter,system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:40px 20px}
+h1{margin:0}h1 span{color:#ff9079}h2{font-size:15px;margin:0 0 8px}
+p,li,.muted{color:#a1a2ac}
+section{background:#1c1d21;border:1px solid #2a2b30;border-radius:12px;padding:18px;margin-top:16px}
+input,select,button{font:inherit;color:inherit;background:#2a2b30;border:1px solid #404149;border-radius:8px;padding:8px 12px;margin:4px 4px 4px 0}
+button{cursor:pointer}button.main,a.main{background:#ff9079;border-color:#ff9079;color:#251510;font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid #8fb8f5}
+a{color:#8fb8f5}a.main{display:inline-block;border-radius:8px;padding:8px 14px;text-decoration:none;margin:4px 6px 4px 0}
+code,pre{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12px}
+pre{max-height:220px;overflow:auto;white-space:pre-wrap;background:#111214;border-radius:8px;padding:10px}
+.bad{color:#ff8a80}.ok{color:#7bd3a3}.warn{color:#eab676}
+[hidden]{display:none}
+</style>
+<main>
+<h1><span>●</span> Orch setup</h1>
+<p>Choose where your agents run. Folders and providers are set up inside Orch after you connect.</p>
+
+<section>
+<h2>This computer</h2>
+<button class="main" data-do="local">Start Orch here</button>
+</section>
+
+<section>
+<h2>Another computer (SSH)</h2>
+<details>
+<summary>Network: Tailscale, VPN or direct SSH</summary>
+<p><b>Tailscale</b></p>
+<ol>
+<li>Install it on both computers from <a href="https://tailscale.com/download" target="_blank" rel="noreferrer">tailscale.com/download</a> and sign in to the same network.</li>
+<li>On the server run <code>sudo tailscale up</code>, then <code>tailscale status</code> to find its name.</li>
+<li>Use <code>user@name</code> below.</li>
+</ol>
+<p><b>VPN or direct</b>: connect the VPN if you use one, then use <code>user@host</code> or an alias from <code>~/.ssh/config</code>. Do not expose port 4317 itself.</p>
+<p><b>Once, for either path</b>: run <code>ssh user@host</code> in a terminal, verify the host key, and make sure key sign-in works without a password prompt.</p>
+</details>
+<select id="alias" aria-label="SSH alias"></select>
+<input id="target" placeholder="alias or user@host" aria-label="SSH destination" spellcheck="false" autocapitalize="off">
+<div>
+<button class="main" data-do="connect">Connect</button>
+<button data-do="diagnose">Run diagnostics</button>
+<button data-do="disconnect">Close tunnel</button>
+</div>
+<details>
+<summary>Install on a fresh Linux server</summary>
+<p>Copies this app's source to <code>~/orch</code> on the server, then runs <code>npm install</code> and <code>npm run build</code> there. This does not use sudo. An existing <code>~/orch</code> is never overwritten.</p>
+<input id="confirm" placeholder="retype the destination" aria-label="Confirm destination" spellcheck="false" autocapitalize="off">
+<button data-do="install">Install on server</button>
+</details>
+</section>
+
+<section aria-live="polite">
+<h2>Status</h2>
+<p id="error" class="bad"></p>
+<p id="tunnel"></p>
+<a id="local" class="main" target="_blank" rel="noreferrer" hidden>Open workspace (this computer)</a>
+<a id="remote" class="main" target="_blank" rel="noreferrer" hidden>Open workspace (tunnel)</a>
+<p id="job" class="muted">Nothing running.</p>
+<div id="report"></div>
+<pre id="log" hidden></pre>
+</section>
+</main>
+<script nonce="__NONCE__">
+const $ = (id) => document.getElementById(id);
+if (location.hash) { sessionStorage.token = location.hash.slice(1); history.replaceState(null, '', '/'); }
+let failed = '';
+async function api(path, body) {
+	const res = await fetch('/api/' + path, {
+		method: body ? 'POST' : 'GET',
+		headers: { 'x-launcher-token': sessionStorage.token || '', ...(body && { 'content-type': 'application/json' }) },
+		body: body && JSON.stringify(body)
+	});
+	const data = await res.json();
+	if (!res.ok) throw new Error(data.error);
+	return data;
+}
+function line(text, cls) {
+	const p = document.createElement('div');
+	p.textContent = text;
+	p.className = cls || '';
+	$('report').append(p);
+}
+async function refresh() {
+	try {
+		const s = await api('state');
+		if ($('alias').options.length !== s.aliases.length + 1)
+			$('alias').replaceChildren(new Option('SSH aliases…', ''), ...s.aliases.map((a) => new Option(a, a)));
+		for (const id of ['local', 'remote']) { $(id).hidden = !s[id]; if (s[id]) $(id).href = s[id]; }
+		$('tunnel').textContent = s.tunnel ? `Tunnel to ${s.tunnel.target}: ${s.tunnel.state} ${s.tunnel.error}` : '';
+		$('tunnel').className = s.tunnel?.state === 'connected' ? 'ok' : 'warn';
+		$('job').textContent = s.job.name ? `${s.job.name}: ${s.job.busy ? 'running…' : s.job.error ? 'failed' : 'finished'}` : 'Nothing running.';
+		$('error').textContent = failed || s.job.error;
+		$('log').hidden = !s.job.lines.length;
+		$('log').textContent = s.job.lines.join('\n');
+		$('report').replaceChildren();
+		if (s.report) {
+			for (const [key, title] of [['local', 'This computer'], ['remote', 'Server']]) {
+				if (!s.report[key]) continue;
+				line(title);
+				for (const c of s.report[key])
+					line(`${c.ok ? '✓' : c.optional ? '•' : '✗'} ${c.name} ${c.hint}`, c.ok ? 'ok' : c.optional ? 'warn' : 'bad');
+			}
+			if (s.report.summary) line(s.report.summary);
+		}
+		for (const button of document.querySelectorAll('[data-do]')) button.disabled = s.job.busy;
+	} catch (e) {
+		$('error').textContent = e instanceof TypeError ? 'The launcher stopped. Run it again.' : e.message;
+	}
+}
+$('alias').onchange = () => ($('target').value = $('alias').value);
+for (const button of document.querySelectorAll('[data-do]'))
+	button.onclick = async () => {
+		failed = '';
+		try { await api(button.dataset.do, { target: $('target').value.trim(), confirm: $('confirm').value.trim() }); }
+		catch (e) { failed = e.message; }
+		refresh();
+	};
+(async function poll() { await refresh(); setTimeout(poll, 2000); })();
+</script>
+</html>

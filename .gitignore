@@ -1,0 +1,48 @@
+# Dependencies & build output
+node_modules/
+build/
+.svelte-kit/
+dist/
+
+# Test artifacts & reports
+test-results/
+test-results-e2e/
+playwright-report/
+blob-report/
+coverage/
+
+# Local captures, screenshots & UI prototypes (not for GitHub)
+prototypes/
+docs/screenshots/
+docs/captures/
+docs/specs/*.pdf
+screenshots/
+captures/
+
+# Local-only documentation, archived prompts & personal session notes
+docs/local/
+*.local.md
+docs/RUNNING.md
+docs/HANDOFF.md
+docs/TASKS.md
+docs/IMPLEMENTATION_PLAN.md
+docs/specs/
+
+# Environment, secrets & local runtime data
+.env
+.env.*
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+*.sqlite*
+.agent-workspace/
+smtp.json
+access-token
+
+# IDE, OS & local tooling hooks
+.DS_Store
+*.log
+.vscode/
+.idea/
+.github/modernize/

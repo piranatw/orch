@@ -1,0 +1,216 @@
+@import 'tailwindcss';
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
+@import '@fontsource/ibm-plex-mono/600.css';
+
+@custom-variant dark (&:is(.dark *));
+@custom-variant data-open (&:where([data-state='open'], [data-open]));
+@custom-variant data-closed (&:where([data-state='closed'], [data-closed]));
+@custom-variant data-checked (&:where([data-state='checked'], [data-checked]));
+@custom-variant data-active (&:where([data-state='active'], [data-active]));
+@custom-variant data-selected (&:where([data-selected], [aria-selected='true']));
+@custom-variant data-disabled (&:where([data-disabled='true'], [data-disabled='']));
+@custom-variant data-horizontal (&:where([data-orientation='horizontal']));
+@custom-variant data-vertical (&:where([data-orientation='vertical']));
+
+/*
+ * The palette of prototypes/overview: a near-black canvas, one raised panel and one selection grey.
+ * Coral marks the main action; the three provider hues say who, amber "needs you", red failed.
+ */
+:root {
+	color-scheme: dark;
+	--radius: 0.5rem;
+	--background: #111214;
+	--surface: #191a1e;
+	--foreground: #ececef;
+	--card: #1c1d21;
+	--card-foreground: #ececef;
+	--popover: #202125;
+	--popover-foreground: #ececef;
+	--primary: #ff9079;
+	--primary-foreground: #251510;
+	--secondary: #2a2b30;
+	--secondary-foreground: #ececef;
+	--muted: #24252a;
+	--muted-foreground: #a1a2ac;
+	--accent: #2f3036;
+	--accent-foreground: #ececef;
+	--destructive: #ff8a80;
+	--border: #2a2b30;
+	--input: #404149;
+	--ring: #8fb8f5;
+	--coral: #ff9079;
+	--attention: #eab676;
+	--action: #8fb8f5;
+	--codex: #c4b5ee;
+	--antigravity: #8fb8f5;
+	--claude: #eab676;
+	--added: #7bd3a3;
+}
+
+@theme inline {
+	--font-sans: 'Inter', ui-sans-serif, -apple-system, 'Segoe UI', sans-serif;
+	--font-mono: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+	--color-background: var(--background);
+	--color-surface: var(--surface);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+	--color-popover: var(--popover);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-primary: var(--primary);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-secondary: var(--secondary);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-destructive: var(--destructive);
+	--color-border: var(--border);
+	--color-input: var(--input);
+	--color-ring: var(--ring);
+	--color-added: var(--added);
+	--color-coral: var(--coral);
+	--color-attention: var(--attention);
+	--color-action: var(--action);
+	--radius-sm: calc(var(--radius) - 3px);
+	--radius-md: var(--radius);
+	--radius-lg: var(--radius);
+	--radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+	* {
+		@apply border-border;
+	}
+	/*
+	 * Everything is sized in rem, so this one rule scales the whole interface. It never goes below
+	 * the browser's own text size, and grows on large windows. The smaller of width and height
+	 * decides, so a wide but short window does not run out of room.
+	 */
+	html {
+		font-size: clamp(100%, min(0.4rem + 0.52vw, 0.4rem + 0.93vh), 125%);
+	}
+	html,
+	body {
+		height: 100%;
+		background: var(--background);
+		color: var(--foreground);
+		font-family: var(--font-sans);
+	}
+	body {
+		font-size: 0.875rem;
+		line-height: 1.5;
+	}
+	code,
+	pre,
+	kbd,
+	.mono {
+		font-family: var(--font-mono);
+		font-size: 0.8125rem;
+		font-variant-numeric: tabular-nums;
+	}
+	kbd {
+		border: 1px solid var(--input);
+		border-radius: 4px;
+		padding: 0 4px;
+	}
+	button:not(:disabled),
+	summary,
+	select {
+		cursor: pointer;
+	}
+	:focus-visible {
+		outline: 2px solid var(--ring);
+		outline-offset: 1px;
+	}
+	input[type='checkbox'] {
+		accent-color: var(--primary);
+		width: 0.875rem;
+		height: 0.875rem;
+	}
+}
+
+@layer components {
+	/* One look for every text box and dropdown. */
+	.control {
+		@apply border-input bg-background text-foreground min-w-0 rounded-md border px-2.5 disabled:opacity-50;
+		min-height: 2rem;
+	}
+	/* The same arrow on every dropdown, instead of each system's own. */
+	select.control {
+		appearance: none;
+		padding-right: 1.75rem;
+		text-overflow: ellipsis;
+		background-image:
+			linear-gradient(45deg, transparent 50%, var(--muted-foreground) 50%),
+			linear-gradient(135deg, var(--muted-foreground) 50%, transparent 50%);
+		background-position:
+			right 0.875rem center,
+			right 0.625rem center;
+		background-size: 0.25rem 0.25rem;
+		background-repeat: no-repeat;
+	}
+	textarea.control {
+		@apply py-2;
+	}
+	.action-link {
+		@apply text-action underline-offset-4 hover:underline;
+	}
+	.keycap {
+		@apply bg-accent inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 text-xs font-medium whitespace-nowrap;
+	}
+	.section-title {
+		@apply text-muted-foreground px-5 pt-4 pb-1.5 text-sm font-semibold;
+	}
+	.link {
+		@apply text-foreground underline decoration-input underline-offset-4 hover:decoration-foreground;
+	}
+	.panel-title {
+		@apply text-muted-foreground flex h-8 shrink-0 items-center gap-2 px-3 text-xs font-medium;
+	}
+	.row {
+		@apply hover:bg-muted flex w-full items-center gap-2 rounded-md px-2 py-1 text-left transition-colors;
+	}
+	.row[aria-current='true'] {
+		@apply bg-accent;
+	}
+	.field {
+		@apply flex flex-col gap-1;
+	}
+	.field > span {
+		@apply text-muted-foreground text-xs font-medium;
+	}
+	.card {
+		@apply border-border bg-surface rounded-xl border p-4;
+	}
+	.hint {
+		@apply text-muted-foreground;
+	}
+	.tabs {
+		@apply border-border flex gap-5 border-b px-6;
+	}
+	.tabs > button {
+		@apply text-muted-foreground hover:text-foreground h-9 border-b-2 border-transparent transition-colors;
+	}
+	.tabs > button[aria-selected='true'] {
+		@apply border-foreground text-foreground;
+	}
+	table.data {
+		@apply w-full border-collapse text-left;
+	}
+	table.data th {
+		@apply text-muted-foreground border-b px-2 py-2 text-xs font-medium;
+	}
+	table.data td {
+		@apply border-b px-2 py-2 align-top;
+	}
+	table.data th.num,
+	table.data td.num {
+		@apply text-right tabular-nums;
+	}
+}
