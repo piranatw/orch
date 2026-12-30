@@ -57,6 +57,37 @@ docs/local/     [gitignored] Personal running notes, handoff, historical specs, 
 
 ---
 
+## Architecture at a Glance
+
+Full explanation: `docs/architecture.md`.
+
+| Part | Built with |
+|---|---|
+| Interface | SvelteKit static SPA, Svelte 5 runes, Tailwind 4 |
+| Editor and terminal | Monaco, xterm |
+| Backend | One Node.js 22+ process in TypeScript with its own small router (no Express) |
+| Database | SQLite (`better-sqlite3`, WAL mode) through Drizzle, with versioned migrations |
+| Live updates | WebSocket (`server/http/live.ts`) |
+
+### How a task runs
+
+1. The browser sends the task; the engine stores each step in SQLite before running it.
+2. Orch starts the signed-in `codex`, `claude` or `agy` CLI. It does not call the providers' model APIs itself.
+3. Every agent turn is a detached process that writes to a log, so restarting Orch does not stop it.
+4. In a Git project, agents normally work in an isolated worktree. The user's folder changes only on **Apply**, unless the shared checkout was chosen.
+
+### What to know before changing or operating it
+
+- **Data lives outside the repository**, in `~/.agent-workspace` (`AW_HOME`). The main file is `workspace.db`.
+- **Backups are manual.** Stop Orch, then copy the whole folder: recent changes can still be in `workspace.db-wal`.
+- **No sign-in on loopback.** Every account and program on the host can reach Orch.
+- **Agents run as the user's own account.** Modes and folder limits are not a full sandbox.
+- **One user, one process.** It is not designed for many users or several instances sharing one data folder.
+- **Every request may cross a slow link.** Prefer one combined request or a pushed update over several small ones, and show a loading or sending state while waiting.
+- **Deployment is a file copy.** `make remote-install` does not delete files that a newer version moved or removed.
+
+---
+
 ## Engineering & Security Invariants
 
 Always preserve these product and security rules:
