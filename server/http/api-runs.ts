@@ -88,7 +88,7 @@ export function registerRuns(app: App, router: Router): void {
 				branch: state.branch ?? null,
 				trees,
 				removed: Boolean(state.cleanedAt) || (!trees.length && created()),
-				applied: Boolean(state.applied),
+				applied: Boolean(state.applied && (state.applied === state.measured?.commit || !evidence?.files.length)),
 				writes: run.definition.policies.workerAccess === 'edit'
 			},
 			files: evidence?.files.length ?? 0,

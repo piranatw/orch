@@ -30,6 +30,7 @@ export function bucketOf(run: RunSummary, activity: Activity): Bucket {
 	if (activity.asking || run.status === 'waiting_permission') return 'attention';
 	if (isOver(run)) {
 		if (activity.busy) return 'running';
+		if (run.status === 'completed' && run.problems) return 'attention';
 		if (run.status === 'completed') return reviewable(run) ? 'review' : 'done';
 		// Stopping a task yourself is not something you still have to deal with.
 		return run.status === 'interrupted' && run.blocker === 'Stopped by you' ? 'done' : 'attention';

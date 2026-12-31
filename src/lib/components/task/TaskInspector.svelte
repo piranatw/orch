@@ -385,7 +385,7 @@
 					</div>
 				{/if}
 
-				{#if over && evidence?.files.length && !changesOpen}
+				{#if over && evidence?.files.length && !summary?.workspace.applied && !changesOpen}
 					<div class="box">
 						<div class="line">
 							<span>{evidence.problems.length ? 'Checks found problems' : evidence.checks.length ? 'Checks passed' : 'No check was run'} · {plural(evidence.files.length, 'file')} changed</span>

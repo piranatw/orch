@@ -184,7 +184,8 @@ export class Changes {
 		}
 		const commit = await git.headCommit(host, path);
 		if (!commit) throw new Error('Cannot identify the integration commit');
-		const { patch, files } = await git.diffBetween(host, path, state.base!, commit);
+		// Review the same delta Apply will copy, including reversions of earlier edits.
+		const { patch, files } = await git.diffBetween(host, path, state.applied ?? state.base!, commit);
 		return { commit, patch, files, notes, dir: posix.join(path, state.subdir) };
 	}
 

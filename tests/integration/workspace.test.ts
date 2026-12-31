@@ -220,7 +220,10 @@ describe('working location', () => {
 		const sessionId = lead(data).id;
 		expect((await s.api('POST', `/api/sessions/${sessionId}/message`, { content: 'Also add more.txt' })).status).toBe(200);
 		data = await runIs(run.id, (d) => d.evidence.at(-1)?.files.some((f: any) => (f.path ?? f) === 'more.txt'), 'the follow-up to be measured');
+		expect(data.summary.workspace.applied).toBe(false);
+		expect(data.evidence.at(-1).files).toEqual(['more.txt']);
 		expect((await s.api('POST', `/api/runs/${run.id}/apply`, { confirm: true })).data.files).toEqual(['more.txt']);
+		expect((await detail(run.id)).summary.workspace.applied).toBe(true);
 
 		const paths: string[] = data.summary.workspace.trees.map((t: any) => t.path);
 		expect((await s.api('POST', `/api/runs/${run.id}/cleanup`, { confirm: true })).status).toBe(200);

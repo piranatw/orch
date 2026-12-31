@@ -14,7 +14,7 @@
 	const space = $derived(detail.summary.workspace);
 	const project = $derived(ui.projects.find((p) => p.id === run.projectId));
 	const over = $derived(['completed', 'failed', 'interrupted'].includes(run.status));
-	const canApply = $derived(run.status === 'completed' && space.mode === 'worktree' && !space.removed && Boolean(evidence?.files.length));
+	const canApply = $derived(run.status === 'completed' && space.mode === 'worktree' && !space.removed && !space.applied && Boolean(evidence?.files.length));
 	let busy = $state<'' | 'apply' | 'cleanup'>('');
 	let chosen = $state<string | null>(null);
 	/** The one file being looked at; null shows every change. */
@@ -86,7 +86,8 @@
 			<p class="note">This is a plain folder: edits are made in place and no diff is available.</p>
 		{/if}
 		<div class="line">
-			{#if canApply && evidence?.problems.length}
+			{#if space.applied && !space.removed}<p class="note">All measured changes applied.</p>
+			{:else if canApply && evidence?.problems.length}
 				<p class="note">Apply is blocked. Ask the writing agent to fix the problems above and run the checks again.</p>
 			{:else if canApply}<button class="primary" disabled={Boolean(busy)} onclick={apply}>{busy === 'apply' ? 'Applying…' : 'Apply changes'}</button>{/if}
 			{#if over && space.trees.length}<button class="outlined" disabled={Boolean(busy)} onclick={cleanup}>{busy === 'cleanup' ? 'Deleting…' : 'Delete worktrees'}</button>{/if}
