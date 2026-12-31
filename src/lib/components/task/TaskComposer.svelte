@@ -85,22 +85,23 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="overlay">
+<div class="overlay composer-overlay">
 	<form
-		class="modal"
+		class="modal composer-modal"
 		aria-label="New task"
 		onsubmit={(e) => {
 			e.preventDefault();
 			if (ready) void draft.launch();
 		}}
 	>
-		<div class="line">
+		<div class="line composer-head">
 			<b>{draft.saved ? 'Draft' : 'New task'}</b>
 			<span class="push"></span>
 			{#if draft.saved}<button type="button" onclick={() => draft.remove()}>Delete draft</button>{/if}
 			<button type="button" onclick={() => ui.back()}>Cancel</button>
 		</div>
 
+		<div class="composer-body">
 		<textarea
 			aria-label="Task description"
 			placeholder="What should the team work on?"
@@ -114,7 +115,7 @@
 			</p>
 		{/if}
 
-		<div class="fields">
+		<div class="fields composer-fields">
 			<label>
 				Project
 				<select value={current.projectId ?? ''} onchange={(e) => draft.setProject(e.currentTarget.value || null)}>
@@ -245,8 +246,9 @@
 				{#if current.policies}<PolicyFields bind:policies={current.policies} commands={false} />{/if}
 			</details>
 		{/if}
+		</div>
 
-		<div class="line" style="margin-top:1rem">
+		<div class="line composer-foot">
 			<small role="status">{draft.launching ? 'Sending the task to the server' : draft.checking ? 'Checking tools…' : blocked || `${MOD} Enter to ${planFirst ? 'plan' : 'run'}`}</small>
 			<span class="push"></span>
 			<button type="button" class="outlined" disabled={draft.saving || draft.launching} onclick={() => draft.save()}>{draft.saving ? 'Saving…' : 'Save draft'}</button>
@@ -254,3 +256,196 @@
 		</div>
 	</form>
 </div>
+
+<style>
+	.line.composer-foot {
+		margin-top: 1rem;
+	}
+
+	@media (max-width: 47.5rem), (max-height: 31rem) and (pointer: coarse) {
+		.overlay.composer-overlay {
+			position: fixed;
+			inset: 0;
+			z-index: 25;
+			display: flex;
+			flex-direction: column;
+			padding: 0;
+			background: #202125;
+		}
+
+		.modal.composer-modal {
+			width: 100%;
+			height: 100%;
+			max-height: 100dvh;
+			display: flex;
+			flex-direction: column;
+			overflow: hidden;
+			padding: 0;
+			border-radius: 0;
+			box-shadow: none;
+		}
+
+		.line.composer-head {
+			flex: none;
+			flex-wrap: nowrap;
+			gap: 0.5rem;
+			padding: calc(0.5rem + env(safe-area-inset-top, 0px)) calc(0.875rem + env(safe-area-inset-right, 0px)) 0.5rem calc(0.875rem + env(safe-area-inset-left, 0px));
+			border-bottom: 1px solid var(--line, #2a2b30);
+			background: #202125;
+		}
+
+		.line.composer-head b {
+			font-size: 0.9375rem;
+			font-weight: 600;
+		}
+
+		.line.composer-head button {
+			min-height: 2.5rem;
+			padding: 0.375rem 0.6875rem;
+			font-size: 0.875rem;
+		}
+
+		.composer-body {
+			flex: 1 1 auto;
+			min-height: 0;
+			overflow-y: auto;
+			overscroll-behavior: contain;
+			-webkit-overflow-scrolling: touch;
+			padding: 0.75rem calc(0.875rem + env(safe-area-inset-right, 0px)) 1rem calc(0.875rem + env(safe-area-inset-left, 0px));
+		}
+
+		.composer-modal textarea {
+			height: 6rem;
+			min-height: 5rem;
+			margin: 0 0 0.75rem;
+			padding: 0.625rem 0.75rem;
+			font-size: 1rem;
+			line-height: 1.45;
+		}
+
+		.fields.composer-fields {
+			gap: 0.625rem;
+		}
+
+		.fields.composer-fields label {
+			gap: 0.25rem;
+			font-size: 0.75rem;
+			line-height: 1.3;
+		}
+
+		.fields.composer-fields select,
+		.composer-body input {
+			min-height: 2.625rem;
+			padding: 0.5rem 0.6875rem;
+			font-size: 1rem;
+			line-height: 1.35;
+			touch-action: manipulation;
+		}
+
+		.composer-modal .note {
+			margin: 0.5rem 0;
+			font-size: 0.75rem;
+			line-height: 1.45;
+		}
+
+		.composer-body label.note input {
+			margin-top: 0.25rem;
+		}
+
+		.composer-body button {
+			min-height: 2.25rem;
+			padding: 0.35rem 0.65rem;
+			font-size: 0.8125rem;
+		}
+
+		.composer-modal details {
+			margin-top: 0.5rem;
+		}
+
+		.composer-modal summary {
+			display: flex;
+			align-items: center;
+			min-height: 2.5rem;
+			font-size: 0.8125rem;
+			touch-action: manipulation;
+			user-select: none;
+			-webkit-user-select: none;
+		}
+
+		.composer-modal button {
+			touch-action: manipulation;
+			user-select: none;
+			-webkit-user-select: none;
+			-webkit-tap-highlight-color: transparent;
+		}
+
+		.composer-modal button:active:not(:disabled) {
+			transform: scale(0.98);
+		}
+
+		.line.composer-foot {
+			flex: none;
+			position: sticky;
+			bottom: 0;
+			z-index: 2;
+			margin-top: 0;
+			gap: 0.5rem;
+			padding: 0.625rem calc(0.875rem + env(safe-area-inset-right, 0px)) calc(0.625rem + env(safe-area-inset-bottom, 0px)) calc(0.875rem + env(safe-area-inset-left, 0px));
+			background: #202125;
+			border-top: 1px solid var(--line, #2a2b30);
+			box-shadow: 0 -8px 20px #00000033;
+		}
+
+		.line.composer-foot small {
+			flex: 1 0 100%;
+			font-size: 0.75rem;
+			line-height: 1.3;
+		}
+
+		.line.composer-foot .push {
+			display: none;
+		}
+
+		.line.composer-foot button {
+			flex: 1 1 0;
+			justify-content: center;
+			min-height: 2.75rem;
+			padding: 0.5rem 0.75rem;
+			font-size: 0.875rem;
+		}
+	}
+
+	@media (orientation: landscape) and (min-width: 32rem) and (max-height: 31rem) and (pointer: coarse) {
+		.composer-modal textarea {
+			height: 4.25rem;
+			min-height: 3.75rem;
+		}
+
+		.fields.composer-fields {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+
+		.line.composer-foot {
+			flex-wrap: nowrap;
+		}
+
+		.line.composer-foot small {
+			flex: 1 1 auto;
+			min-width: 0;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+
+		.line.composer-foot button {
+			flex: none;
+			min-height: 2.5rem;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.composer-modal button:active:not(:disabled) {
+			transform: none;
+		}
+	}
+</style>

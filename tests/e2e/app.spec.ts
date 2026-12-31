@@ -592,7 +592,8 @@ test('projects, tasks and actions stay reachable at phone width', async () => {
 
 	await newTask().click();
 	// The submit button stays on screen; it reads Plan or Run with the lead's mode.
-	await expect(form().getByRole('button', { name: /^(Plan|Run)$/ })).toBeVisible();
+	await expect(form().getByRole('button', { name: /^(Plan|Run)$/ })).toBeInViewport();
+	await shot('phone-new-task');
 	await noSideScroll();
 	await form().getByRole('button', { name: 'Cancel' }).click();
 
