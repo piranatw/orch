@@ -33,12 +33,25 @@ it('answers the first screen in one compressed request', async () => {
 });
 
 it('sends the changed list itself', async () => {
+	const before = (await s.api('GET', '/api/snapshot')).data.seq;
 	const draft = { id: 'draft-live', projectId: null, prompt: 'Pushed', attachments: [], execution: 'solo', workflowId: null, lead: null, leadMode: 'edit', afterPlan: 'edit', workspace: 'worktree', modes: {}, custom: null, policies: null };
 	const saved = await s.api('PUT', '/api/drafts/draft-live', draft);
 	expect(saved.status, JSON.stringify(saved.data)).toBe(200);
 	const update = await until(() => messages.find((m) => m.data.draft));
 	expect(update.data.draft[0].prompt).toBe('Pushed');
 	expect(Object.keys(update.data)).toEqual(['draft']);
+	// A newly connected tab catches up without another full snapshot.
+	const tab = new WebSocket(s.url.replace('http', 'ws') + '/ws', { headers: { origin: s.url, cookie: s.cookie } });
+	try {
+		const synced = new Promise<any>((resolve, reject) => {
+			tab.once('error', reject);
+			tab.once('message', (raw) => resolve(JSON.parse(raw.toString())));
+			tab.once('open', () => tab.send(JSON.stringify({ type: 'sync', after: before })));
+		});
+		expect((await synced).data).toEqual(update.data);
+	} finally {
+		tab.close();
+	}
 });
 
 it('follows one task from the last event the browser has, without repeating any', async () => {

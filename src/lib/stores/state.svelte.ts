@@ -390,7 +390,7 @@ class Ui {
 		if ((VIEWS as readonly string[]).includes(wanted) || wanted === 'draft' || wanted === 'team' || wanted === 'task') {
 			if (!needsRun || this.runId) this.open(wanted);
 		}
-		this.connect();
+		this.connect(this.seen.run);
 	}
 
 	/** Shows newer lists; an answer that was overtaken on the way is left out. */
@@ -433,13 +433,17 @@ class Ui {
 		if (this.project && !this.machines.some((m) => m.id === this.machineId)) this.machineId = this.project.machineId;
 	}
 
-	private connect() {
+	private connect(initialSnapshot?: number) {
 		if (this.socket) return;
 		const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
 		this.socket = socket;
 		socket.onopen = () => {
 			this.connected = true;
 			this.sendWatch();
+			if (initialSnapshot !== undefined) {
+				socket.send(JSON.stringify({ type: 'sync', after: initialSnapshot }));
+				return;
+			}
 			// Anything may have changed while we were away.
 			void this.reload()
 				.then(() => {

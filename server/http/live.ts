@@ -46,6 +46,8 @@ export interface RunView {
 }
 
 export class Live {
+	private started = nextSeq();
+	private changed = new Map<Topic, number>();
 	private clients = new Set<Client>();
 	private timer: ReturnType<typeof setTimeout> | null = null;
 	private stop: () => void;
@@ -55,6 +57,7 @@ export class Live {
 		private router: Router
 	) {
 		this.stop = app.store.bus.subscribe((change) => {
+			this.changed.set(change.topic, nextSeq());
 			for (const client of this.clients) client.owed.add(change.topic);
 			this.schedule();
 		});
@@ -75,6 +78,16 @@ export class Live {
 		ws.on('message', (raw) => {
 			try {
 				const message = JSON.parse(raw.toString()) as { type?: string; run?: unknown; after?: unknown };
+				if (message.type === 'sync') {
+					// Cover changes between the initial HTTP snapshot and socket open.
+					const after = Number(message.after);
+					for (const topic of Object.keys(LISTS) as Topic[]) {
+						if (!Number.isSafeInteger(after) || after < this.started || after > last || (this.changed.get(topic) ?? 0) > after)
+							client.owed.add(topic);
+					}
+					if (client.owed.size) this.schedule();
+					return;
+				}
 				if (message.type !== 'watch') return;
 				client.sent.delete('detail');
 				client.watch = typeof message.run === 'string' ? { run: message.run, after: Number(message.after) || 0 } : null;
