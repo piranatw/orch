@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ProviderLogin from '$lib/components/shell/ProviderLogin.svelte';
 	import Skeleton from '$lib/components/common/Skeleton.svelte';
 	import { untrack } from 'svelte';
 	import Activity from '@lucide/svelte/icons/activity';
@@ -74,6 +75,15 @@
 	const lead = $derived(sessions.find((s) => s.roleId === run?.definition.team.orchestrator.id) ?? sessions[0] ?? null);
 	// The lead unless you chose somebody else.
 	const recipient = $derived(sessions.find((s) => s.id === ui.sessionId) ?? lead);
+
+	let signingIn = $state(false);
+	const loginTarget = $derived.by(() => {
+		if (!over || !run?.blocker || run.status === 'completed') return;
+		const failed = detail?.tasks.findLast((task) => task.status === 'failed');
+		const auth = /failed to authenticate|oauth session expired|not (?:logged|signed) in|authentication (?:failed|required)|please (?:log|sign) in/i;
+		if (!auth.test(run.blocker) && !auth.test(failed?.error ?? '')) return;
+		return failed ? sessions.find((s) => s.id === failed.sessionId) : sessions.length === 1 ? lead : undefined;
+	});
 
 	function agentName(session: Session): string {
 		const role = ROLE_NAME[session.roleKind] ?? session.name;
@@ -380,7 +390,15 @@
 						<h3>Remaining issue</h3>
 						<p>{run.blocker}</p>
 						{#if run.status !== 'completed'}
-							<div class="actions"><button class="outlined" disabled={Boolean(acting)} onclick={() => act('resume')}>{acting === 'resume' ? 'Continuing…' : 'Try to continue'}</button></div>
+							<div class="actions">
+								{#if loginTarget && loginTarget.provider !== 'shell'}
+									<button class="primary" onclick={() => signingIn = true}>Check {PROVIDER_NAME[loginTarget.provider]} sign-in</button>
+									{#if signingIn}
+										<ProviderLogin machineId={loginTarget.machineId} provider={loginTarget.provider} onclose={() => signingIn = false} />
+									{/if}
+								{/if}
+								<button class="outlined" disabled={Boolean(acting)} onclick={() => act('resume')}>{acting === 'resume' ? 'Continuing…' : 'Try to continue'}</button>
+							</div>
 						{/if}
 					</div>
 				{/if}

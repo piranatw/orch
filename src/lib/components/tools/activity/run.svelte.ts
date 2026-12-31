@@ -7,7 +7,7 @@ import { ui } from '$lib/stores/state.svelte';
 export interface RunDetail {
 	run: Run;
 	sessions: Session[];
-	tasks: { id: string; kind: string; status: string; title: string; roleId: string; round: number; attempt: number }[];
+	tasks: { id: string; sessionId: string; error: string | null; kind: string; status: string; title: string; roleId: string; round: number; attempt: number }[];
 	handoffs: { id: string; payload: Record<string, any> }[];
 	evidence: { createdAt: number; round: number; status: string; diff: string; files: string[]; checks: { command: string; exitCode: number; output?: string }[]; problems: string[] }[];
 	workspace: { mode: string; repo: string | null; workers: Record<string, { path: string; branch: string }> };
