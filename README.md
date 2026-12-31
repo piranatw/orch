@@ -14,6 +14,12 @@ Orch runs on a single machine (your local computer or a Linux/Ubuntu server), re
 
 ---
 
+## Files in chat
+
+Type `@` in a task message to search the selected agent’s worktree or the project folder. Choose a file with a tap, Enter or Tab. Orch inserts the relative path into your message. It does not paste the file contents. Suggestions skip symlinks, common build directories and protected files.
+
+Use the paperclip to choose up to five files from your phone or desktop, up to 20 MB each. Remove a selection with × before sending. Sending uploads the files to the recipient machine’s Orch data directory under `attachments/` and includes their paths in the agent’s message. The files stay outside the checkout. They persist on the machine, including after a failed message delivery. Provider permissions may limit which files an agent can read.
+
 ## Prerequisites
 
 On the machine running Orch:

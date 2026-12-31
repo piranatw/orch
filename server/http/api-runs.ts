@@ -6,6 +6,7 @@ import { PERMISSION_MODES, PROVIDERS, type Run, type RunSummary, type RunTree, t
 import type { App } from '../app.ts';
 import * as t from '../db/schema.ts';
 import { rolesOf } from '../engine/engine.ts';
+import { attach, projectFiles } from '../files/chat.ts';
 import * as git from '../git/service.ts';
 import { confine } from '../security/paths.ts';
 import { redact } from '../security/redact.ts';
@@ -43,6 +44,23 @@ export function registerRuns(app: App, router: Router): void {
 		if (!row) throw httpError(404, 'Unknown project');
 		return { ...row, defaultDefinition: row.defaultDefinition ?? null };
 	};
+
+	const chatSession = (id: string) => {
+		const session = store.session(id);
+		if (!session?.runId || !session.projectId) throw httpError(404, 'Unknown task session');
+		return { session, runId: session.runId, target: project(session.projectId) };
+	};
+	router.add('GET', '/api/sessions/:id/files', async ({ params, query }) => {
+		const { session, runId, target } = chatSession(params.id);
+		const worker = changes.state(runId).workers?.[session.roleId];
+		const host = machines.host(target.machineId);
+		await confine(host, target.path);
+		return projectFiles(worker ? machines.host(worker.machineId) : host, worker?.cwd ?? target.path, Boolean(worker), query.get('q') ?? '');
+	});
+	router.add('POST', '/api/sessions/:id/attachments', async ({ params, query, raw }) => {
+		const { session } = chatSession(params.id);
+		return attach(machines.host(session.machineId), query.get('name') ?? '', raw);
+	});
 
 	/** What the overview needs about a run, without its event history. */
 	function summary(run: Run): RunSummary {

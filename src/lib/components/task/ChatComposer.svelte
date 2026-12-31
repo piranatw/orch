@@ -10,11 +10,12 @@
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import X from '@lucide/svelte/icons/x';
 	import { PERMISSION_LABEL, PERMISSION_MODES, type PermissionMode, type Session } from '$shared/types';
-	import { api, attempt } from '$lib/api';
+	import { api, attempt, query } from '$lib/api';
 	import { SLASH_COMMANDS, skillToken, slashCommand, type QueuedMessage } from '$lib/domain/chat';
 	import { PROVIDER_NAME } from '$lib/format';
 	import { composing, pressedEnter } from '$lib/keys';
 	import { ui } from '$lib/stores/state.svelte';
+	import ChatAttachments from './ChatAttachments.svelte';
 	import ProviderLogin from '$lib/components/shell/ProviderLogin.svelte';
 
 	let {
@@ -53,10 +54,17 @@
 	let text = $state(untrack(() => (draftKey && localStorage.getItem(draftKey)) || ''));
 	let area = $state<HTMLTextAreaElement | null>(null);
 	let caret = $state(untrack(() => text.length));
+	let attachments = $state<File[]>([]);
+	const uploaded = new WeakMap<File, string>();
 	let sending = $state(false);
 	let login = $state(false);
 	let editing = $state<{ id: string; text: string } | null>(null);
+	const FILE_SEARCH_DEBOUNCE_MS = 150;
 	let skills = $state<{name:string;description:string}[] | null>(null);
+	let files = $state<string[]>([]);
+	let fileLoading = $state(false);
+	let fileError = $state<string | null>(null);
+	let fileRequestId = 0;
 	let dismissed = $state<string | null>(null);
 	let active = $state(0);
 
@@ -86,12 +94,40 @@
 		area?.setSelectionRange(at, at);
 	}
 
-	// Menu: commands, models after "/model ", or skills after "$".
+	/** The @path token that ends at the caret, excluding email addresses. */
+	function fileToken(value: string, at: number): { start: number; query: string } | null {
+		const found = value.slice(0, at).match(/(?:^|\s)@([^\s]*)$/);
+		return found ? { start: at - found[1].length - 1, query: found[1] } : null;
+	}
+	function formatFileMention(path: string): string {
+		return /[\s"\\]/.test(path) ? `@${JSON.stringify(path)}` : `@${path}`;
+	}
+	function pickFile(path: string) {
+		if (!file) return;
+		const mention = formatFileMention(path);
+		const before = text.slice(0, file.start);
+		const after = text.slice(caret);
+		const spacer = after.startsWith(' ') ? '' : ' ';
+		return write(`${before}${mention}${spacer}${after}`, file.start + mention.length + 1);
+	}
+
+	// Menu: commands, models after "/model ", skills after "$", or project files after "@".
 	const modelQuery = $derived(text.match(/^\/model\s+(\S*)$/)?.[1]);
 	const commandQuery = $derived(text.match(/^\/([a-z]*)$/)?.[1]);
 	const token = $derived(skillToken(text, caret));
+	const file = $derived(fileToken(text, caret));
 	const kind = $derived(
-		dismissed === text ? null : modelQuery !== undefined ? 'model' : commandQuery !== undefined ? 'command' : token ? 'skill' : null
+		dismissed === text
+			? null
+			: modelQuery !== undefined
+				? 'model'
+				: commandQuery !== undefined
+					? 'command'
+					: token
+						? 'skill'
+						: file
+							? 'file'
+							: null
 	);
 	const items = $derived.by((): { id: string; label: string; hint: string; pick: () => unknown }[] => {
 		if (kind === 'command')
@@ -113,8 +149,16 @@
 					hint: description || 'Skill',
 					pick: () => write(`${text.slice(0, token!.start)}$${s} ${text.slice(caret)}`, token!.start + s.length + 2)
 				}));
+		if (kind === 'file')
+			return files.map((path) => ({
+				id: path,
+				label: path,
+				hint: '',
+				pick: () => pickFile(path)
+			}));
 		return [];
 	});
+	const menuOpen = $derived(Boolean(kind && (items.length || kind === 'skill' || kind === 'file')));
 
 	const wantsSkills = $derived(kind === 'skill');
 	$effect(() => {
@@ -126,6 +170,41 @@
 					skills = await api('POST', `/api/sessions/${id}/available-skills`, {});
 				})
 		);
+	});
+
+	const fileQuery = $derived(kind === 'file' ? file!.query : null);
+	$effect(() => {
+		const q = fileQuery;
+		const id = recipient.id;
+		const requestId = ++fileRequestId;
+		if (q === null) {
+			fileLoading = false;
+			fileError = null;
+			files = [];
+			return;
+		}
+		fileLoading = true;
+		fileError = null;
+		files = [];
+		const timer = setTimeout(() => {
+			void api<string[]>('GET', `/api/sessions/${id}/files${query({ q })}`)
+				.then((result) => {
+					if (gone || requestId !== fileRequestId) return;
+					files = Array.isArray(result) ? Array.from(new Set(result)) : [];
+					fileLoading = false;
+					active = 0;
+				})
+				.catch((error) => {
+					if (gone || requestId !== fileRequestId) return;
+					files = [];
+					fileError = error instanceof Error ? error.message : 'Could not load files';
+					fileLoading = false;
+				});
+		}, FILE_SEARCH_DEBOUNCE_MS);
+		return () => {
+			clearTimeout(timer);
+			fileRequestId++;
+		};
 	});
 
 	const post = (path: string, body: unknown) =>
@@ -148,12 +227,36 @@
 		if (sending) return;
 		sending = true;
 		const [previous, key] = [text, draftKey];
+		if (attachments.length) {
+			const session = recipient.id;
+			const paths = await attempt(async () => {
+				const result: string[] = [];
+				for (const attachment of attachments) {
+					let target = uploaded.get(attachment);
+					if (!target) {
+						const url = `/api/sessions/${session}/attachments${query({ name: attachment.name })}`;
+						target = (await api<{ path: string }>('POST', url, attachment.slice())).path;
+						uploaded.set(attachment, target);
+					}
+					result.push(JSON.stringify(target));
+				}
+				return result;
+			});
+			if (!paths || gone) {
+				sending = false;
+				return;
+			}
+			content = [content, 'Attached files on this machine:', ...paths].filter(Boolean).join('\n');
+		}
 		const settled = onsend(content);
 		change('');
 		const sent = await post(path, { content });
 		settled();
 		sending = false;
-		if (sent) return;
+		if (sent) {
+			attachments = [];
+			return;
+		}
 		// Not sent: the text goes back in front of anything typed since.
 		const typed = gone ? ((key && localStorage.getItem(key)) || '') : text;
 		const restored = typed ? `${previous}\n${typed}` : previous;
@@ -195,7 +298,7 @@
 
 	function submit(path: 'message' | 'steer' = busy ? 'steer' : 'message') {
 		const value = text.trim();
-		if (!value) return;
+		if (sending || (!value && !attachments.length)) return;
 		const found = slashCommand(value);
 		void (found ? command(found.name, found.rest) : deliver(value, path));
 	}
@@ -203,6 +306,10 @@
 	function onkeydown(event: KeyboardEvent) {
 		if (composing(event)) return;
 		if (kind) {
+			if (kind === 'file' && fileLoading && pressedEnter(event)) {
+				event.preventDefault();
+				return;
+			}
 			if (event.key === 'Escape') {
 				event.preventDefault();
 				dismissed = text;
@@ -265,7 +372,7 @@
 		submit();
 	}}
 >
-	{#if kind && (items.length || kind === 'skill')}
+	{#if menuOpen}
 		<div class="palette" id="composer-menu" role="listbox" aria-label="Suggestions">
 			{#each items as item, i (item.id)}
 				<button
@@ -280,20 +387,27 @@
 						if (i === active) node.scrollIntoView({ block: 'nearest' });
 					}}
 				>
-					<span>{item.label}</span><small>{item.hint}</small>
+					<span title={item.label}>{item.label}</span>{#if item.hint}<small>{item.hint}</small>{/if}
 				</button>
 			{:else}
-				<small>{skills ? 'No matching skill for this agent' : 'Loading skills…'}</small>
+				<small>
+					{#if kind === 'file'}
+						{fileLoading ? 'Loading files…' : fileError ?? 'No matching files'}
+					{:else}
+						{skills ? 'No matching skill for this agent' : 'Loading skills…'}
+					{/if}
+				</small>
 			{/each}
 		</div>
 	{/if}
 
 	<textarea
 		bind:this={area}
+		readonly={sending && attachments.length > 0}
 		aria-label="Message"
-		aria-controls={kind ? 'composer-menu' : undefined}
-		aria-activedescendant={kind && items[active] ? `composer-option-${active}` : undefined}
-		placeholder="Message {name}… (/ commands, $ skills)"
+		aria-controls={menuOpen ? 'composer-menu' : undefined}
+		aria-activedescendant={menuOpen && items[active] ? `composer-option-${active}` : undefined}
+		placeholder="Message {name}… (/ commands, $ skills, @ files)"
 		value={text}
 		oninput={(e) => {
 			dismissed = null;
@@ -350,12 +464,13 @@
 			{/if}
 			<button type="button" class="icon" aria-label="Provider sign-in and status" title="Sign-in and status · {ui.machineName(recipient.machineId)}" onclick={() => (login = true)}><KeyRound /></button>
 		</div>
+		<ChatAttachments bind:files={attachments} disabled={sending} />
 		<div class="send">
 			{#if busy}
 				<button type="button" class="icon" aria-label="Interrupt" title="Interrupt" disabled={interrupting} onclick={interrupt}>{#if interrupting}<LoaderCircle class="spin" />{:else}<Square />{/if}</button>
-				<button type="button" class="icon" aria-label="Queue" title="Queue for the next turn" disabled={!text.trim() || sending} onclick={() => submit('message')}><Clock /></button>
+				<button type="button" class="icon" aria-label="Queue" title="Queue for the next turn" disabled={(!text.trim() && !attachments.length) || sending} onclick={() => submit('message')}><Clock /></button>
 			{/if}
-			<button type="submit" class="icon primary" aria-label={busy ? 'Steer' : 'Send'} title={busy ? 'Steer the current turn (Enter)' : 'Send (Enter)'} disabled={!text.trim() || sending}>{#if sending}<LoaderCircle class="spin" />{:else}<ArrowUp />{/if}</button>
+			<button type="submit" class="icon primary" aria-label={busy ? 'Steer' : 'Send'} title={busy ? 'Steer the current turn (Enter)' : 'Send (Enter)'} disabled={(!text.trim() && !attachments.length) || sending}>{#if sending}<LoaderCircle class="spin" />{:else}<ArrowUp />{/if}</button>
 		</div>
 	</div>
 </form>
@@ -386,9 +501,11 @@
 		min-width: 0;
 	}
 	.controls {
+		flex-wrap: wrap;
 		justify-content: space-between;
 		gap: 0.5rem;
 	}
+	.settings { flex: 1; }
 	.send {
 		flex: none;
 	}
@@ -437,8 +554,15 @@
 	.palette button {
 		flex: none;
 		justify-content: space-between;
+		gap: 0.5rem;
 		text-align: left;
 		font-size: 0.75rem;
+	}
+	.palette button span {
+		min-width: 0;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
 	}
 	.queue {
 		list-style: none;

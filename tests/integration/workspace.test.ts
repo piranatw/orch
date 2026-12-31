@@ -178,6 +178,29 @@ describe('working location', () => {
 		expect(git(repo, 'status', '--porcelain')).toBe('');
 	});
 
+	it('searches only project files and stores device uploads outside the checkout', async () => {
+		const repo = makeRepo('chat-files');
+		const run = await launch(await project(repo));
+		const data = await finished(run.id);
+		const url = `/api/sessions/${lead(data).id}`;
+		const cwd = data.summary.workspace.trees.find((t: any) => t.kind === 'worker').path;
+		for (const name of ['.env.local', '.npmrc', 'read me.txt']) writeFileSync(join(cwd, name), 'private');
+		symlinkSync(join(repo, 'README.md'), join(cwd, 'link.txt'));
+		const listed = await s.api('GET', url + '/files?q=');
+		expect(listed.data).toEqual(expect.arrayContaining(['README.md', 'solo.txt', 'read me.txt']));
+		expect(listed.data).toHaveLength(3);
+		expect((await s.api('GET', url + '/files?q=READ%20ME')).data).toEqual(['read me.txt']);
+		const upload = (name: string) => s.api('POST', url + '/attachments?name=' + encodeURIComponent(name), Buffer.from('hello'));
+		expect((await upload('../bad')).status).toBe(400);
+		expect((await upload('.npmrc')).status).toBe(400);
+		const first = await upload('my image.png');
+		expect(first.status).toBe(200);
+		expect(first.data.path.startsWith(join(s.dir, 'home', 'attachments') + '/')).toBe(true);
+		expect(readFileSync(first.data.path, 'utf8')).toBe('hello');
+		expect((await upload('my image.png')).data.path).not.toBe(first.data.path);
+		expect(git(repo, 'status', '--porcelain')).toBe('');
+	});
+
 	it('isolates a solo task by default, applies only what is new, then forgets removed worktrees', async () => {
 		const repo = makeRepo('isolated');
 		const run = await launch(await project(repo));
