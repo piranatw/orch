@@ -138,7 +138,7 @@
 					<p class="empty">{folder.error ?? 'This folder is not a Git repository. There are no worktrees.'}</p>
 				{/if}
 			{:else if groups.length}
-				<div class={['groups', view.prefs.layout === 'board' ? 'board' : by === 'project' && 'tiles']}>
+				<div class={['groups', view.prefs.layout === 'board' && 'board']}>
 					{#each groups as group (group.id)}
 						<section aria-label={group.label}>
 							{const Icon = $derived(icons[group.id as keyof typeof icons])}

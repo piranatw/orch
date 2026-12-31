@@ -321,21 +321,7 @@
 	text-overflow: ellipsis;
 }
 
-/* Projects side by side on wide screens. */
-.ws .groups.tiles {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
-	gap: 1.375rem;
-	align-content: start;
-}
-.ws .groups.tiles section {
-	margin: 0;
-	min-width: 0;
-}
-.ws .groups.tiles .task {
-	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(5rem, auto) auto;
-}
-
+/* Board columns scroll horizontally. */
 .ws .groups.board {
 	display: flex;
 	align-items: flex-start;
@@ -399,7 +385,7 @@
 	right: 0;
 	bottom: 0;
 	z-index: 5;
-	width: min(32rem, 100%);
+	width: min(100%, clamp(34rem, 64%, 64rem));
 	display: flex;
 	flex-direction: column;
 	padding: 0.75rem 1.125rem 0.625rem;
@@ -1068,8 +1054,7 @@
 	.ws .scroll {
 		padding: 0 1rem 4rem;
 	}
-	.ws .groups:not(.board) .task,
-	.ws .groups.tiles .task {
+	.ws .groups:not(.board) .task {
 		grid-template-columns: minmax(0, 1fr) auto;
 		row-gap: 0.25rem;
 	}
