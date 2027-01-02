@@ -7,6 +7,7 @@
 	import Agents from '$lib/components/pages/Agents.svelte';
 	import Harness from '$lib/components/pages/Harness.svelte';
 	import Machines from '$lib/components/pages/Machines.svelte';
+	import Resources from '$lib/components/pages/Resources.svelte';
 	import Settings from '$lib/components/pages/Settings.svelte';
 	import Skills from '$lib/components/pages/Skills.svelte';
 	import Usage from '$lib/components/pages/Usage.svelte';
@@ -33,6 +34,7 @@
 		skills: 'Skills',
 		harness: 'Harness & Rules',
 		usage: 'Usage & Quotas',
+		resources: 'Server Resources',
 		machines: 'Computers & Tools',
 		settings: 'Settings'
 	};
@@ -171,6 +173,8 @@
 			<Harness />
 		{:else if ui.screen === 'usage'}
 			<Usage />
+		{:else if ui.screen === 'resources'}
+			<Resources />
 		{:else if ui.screen === 'machines'}
 			<Machines />
 		{:else if ui.screen === 'settings'}

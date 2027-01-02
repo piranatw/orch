@@ -6,6 +6,7 @@
 	import Activity from '@lucide/svelte/icons/activity';
 	import Blocks from '@lucide/svelte/icons/blocks';
 	import CommandIcon from '@lucide/svelte/icons/command';
+	import Gauge from '@lucide/svelte/icons/gauge';
 	import Files from '@lucide/svelte/icons/files';
 	import FolderOpen from '@lucide/svelte/icons/folder-open';
 	import GitCompare from '@lucide/svelte/icons/git-compare';
@@ -35,6 +36,7 @@
 		{ label: 'Skills', icon: Wand, open: () => ui.open('skills') },
 		{ label: 'Harness & Rules', icon: ShieldCheck, open: () => ui.open('harness') },
 		{ label: 'Usage & Quotas', icon: Blocks, open: () => ui.openUsage(ui.runId ?? '') },
+		{ label: 'Server Resources', icon: Gauge, open: () => ui.open('resources') },
 		{ label: 'Workspace setup', icon: Layers, open: () => (ui.setupOpen = true) },
 		{ label: 'Computers', icon: Server, open: () => ui.open('machines') },
 		{ label: 'Settings', icon: Settings, open: () => ui.open('settings') },

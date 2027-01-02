@@ -1,7 +1,7 @@
 // Shared UI state. The server is the source of truth; change notices trigger reloads.
 
 import type { Change, Machine, PermissionRequest, Project, RunSummary, Session, Skill, TaskDraft, Workflow } from '$shared/types.ts';
-import { api } from '../api.ts';
+import { api, attempt } from '../api.ts';
 import type { Activity } from '../domain/tasks.ts';
 import type { TaskPush } from '../components/tools/activity/run.svelte.ts';
 
@@ -22,10 +22,26 @@ export interface Toast {
 
 /** Screens drawn over the workspace (which stays mounted), then the full-width views. */
 export const PANELS = ['home', 'draft', 'team', 'task'] as const;
-export const VIEWS = ['files', 'terminals', 'git', 'activity', 'agents', 'workflows', 'skills', 'harness', 'usage', 'machines', 'settings'] as const;
+export const VIEWS = ['files', 'terminals', 'git', 'activity', 'agents', 'workflows', 'skills', 'harness', 'usage', 'resources', 'machines', 'settings'] as const;
 export type Screen = (typeof PANELS)[number] | (typeof VIEWS)[number];
 
 export const isPanel = (screen: Screen) => (PANELS as readonly string[]).includes(screen);
+
+/** How a task's conversation is drawn. What it can do is the same in each. */
+export const CHAT_MODES = ['desktop', 'terminal'] as const;
+export type ChatMode = (typeof CHAT_MODES)[number];
+const isChatMode = (value: unknown): value is ChatMode => (CHAT_MODES as readonly unknown[]).includes(value);
+export const normalizeChatMode = (value: unknown): ChatMode => (isChatMode(value) ? value : 'desktop');
+
+const CHAT_MODE_KEY = 'aw.chatMode';
+/** This browser's copy, so the first paint is already right. */
+function storedChatMode(): ChatMode {
+	try {
+		return normalizeChatMode(localStorage.getItem(CHAT_MODE_KEY));
+	} catch {
+		return 'desktop';
+	}
+}
 
 /** A command offered in Actions by the screen that is showing. */
 export interface Command {
@@ -109,6 +125,10 @@ class Ui {
 	/** Where the activity view starts, and which task the usage view breaks down. */
 	activityTab = $state<'summary' | 'timeline' | 'evidence'>('summary');
 	usageRun = $state('');
+	chatMode = $state<ChatMode>(storedChatMode());
+	/** Counts your choices, so a slower answer from the server never undoes one. */
+	private chatModeChoices = 0;
+	private chatModeSaved: Promise<unknown> = Promise.resolve();
 
 	machines = $state<Machine[]>([]);
 	private projectList = $state<Project[]>([]);
@@ -352,6 +372,24 @@ class Ui {
 		}
 	}
 
+	private showChatMode(mode: ChatMode) {
+		this.chatMode = mode;
+		try {
+			localStorage.setItem(CHAT_MODE_KEY, mode);
+		} catch {
+			// Ignore storage failures in private browsing.
+		}
+	}
+
+	/** Switches at once, then saves. Saves run in order, so the last choice is the one kept. */
+	async setChatMode(mode: ChatMode) {
+		this.chatModeChoices++;
+		this.showChatMode(mode);
+		const saved = this.chatModeSaved.then(() => attempt(() => api('PUT', '/api/settings', { chatMode: mode })));
+		this.chatModeSaved = saved;
+		await saved;
+	}
+
 	requestUnlock(): Promise<boolean> {
 		this.unlockOpen = true;
 		return new Promise((resolve) => (this.unlockResolve = resolve));
@@ -374,11 +412,17 @@ class Ui {
 		const wanted = location.hash.slice(1) as Screen;
 		// Asked together, so opening the app takes one trip to the server instead of two.
 		const first = api<Snapshot>('GET', '/api/snapshot').catch(() => null);
+		const choices = this.chatModeChoices;
+		const settings = api<{ chatMode?: unknown }>('GET', '/api/settings').catch(() => null);
 		const me = await api('GET', '/api/auth/me');
 		this.tokenRequired = me.tokenRequired;
 		this.authenticated = me.authenticated;
 		this.terminalUnlocked = me.terminalUnlocked;
 		if (!me.authenticated) return;
+		// Not waited for: this browser's copy is shown until the server answers.
+		void settings.then((saved) => {
+			if (isChatMode(saved?.chatMode) && choices === this.chatModeChoices) this.showChatMode(saved.chatMode);
+		});
 		const where = JSON.parse(localStorage.getItem('aw.where') ?? '{}');
 		await this.reload(await first);
 		if (this.projects.some((p) => p.id === where.projectId)) this.selectProject(where.projectId);

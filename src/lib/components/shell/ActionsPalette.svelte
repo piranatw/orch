@@ -85,6 +85,7 @@
 		workspace.push(
 			{ id: 'view-agents', label: 'Agents & History', hint: 'Sessions', run: () => ui.open('agents') },
 			{ id: 'view-usage', label: 'Usage & Quotas', hint: 'Tokens', run: () => ui.openUsage(ui.runId ?? '') },
+			{ id: 'view-resources', label: 'Server Resources', hint: 'Limits', run: () => ui.open('resources') },
 			{ id: 'view-workflows', label: 'Saved teams', hint: 'Workflows', run: () => ui.open('workflows') },
 			{ id: 'view-skills', label: 'Skills', hint: 'Instructions', run: () => ui.open('skills') },
 			{ id: 'view-harness', label: 'Harness & Rules', hint: 'Policies', run: () => ui.open('harness') },

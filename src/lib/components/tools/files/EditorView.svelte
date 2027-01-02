@@ -32,6 +32,8 @@
 
 	onMount(async () => {
 		kit = await import('./monaco');
+		// Left before the editor had loaded: there is nothing to draw it in any more.
+		if (!host) return;
 		const options = { theme: 'workspace', automaticLayout: true, fontSize: Math.round(scale.rem * 0.8125), minimap: { enabled: false }, scrollBeyondLastLine: false };
 		editor = kit.monaco.editor.create(host, { ...options, model: null });
 		editor.addCommand(kit.monaco.KeyMod.CtrlCmd | kit.monaco.KeyCode.KeyS, () => void save());

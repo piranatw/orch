@@ -3,8 +3,13 @@
 	import Notifications from './NotificationSettings.svelte';
 	import { api, attempt } from '$lib/api';
 	import { dateTime } from '$lib/format';
-	import { ui } from '$lib/stores/state.svelte';
+	import { CHAT_MODES, ui, type ChatMode } from '$lib/stores/state.svelte';
 	import { Button } from '$lib/components/ui/button';
+
+	const CHAT_MODE_TEXT: Record<ChatMode, { name: string; description: string }> = {
+		desktop: { name: 'Desktop', description: 'Roomy messages with icons and a message box.' },
+		terminal: { name: 'Terminal', description: 'A compact monospace transcript with a prompt.' }
+	};
 
 	const clearDefault = (id: string) => attempt(async () => (await api('PUT', `/api/projects/${id}`, { defaultDefinition: null, defaultWorkflowId: null }), await ui.reload()));
 	async function signOut() {
@@ -22,6 +27,18 @@
 			<div><h2 class="font-semibold">Workspace setup</h2>
 				<p class="hint">Server connection, AI accounts and development folders</p></div>
 			<Button variant="outline" onclick={() => ui.setupOpen = true}>Open setup</Button>
+		</section>
+		<section class="card">
+			<h2 class="font-semibold" id="chat-mode-title">Chat mode</h2>
+			<p class="hint" id="chat-mode-hint">How task conversations look. Both modes have the same features and permissions.</p>
+			<div class="chat-modes" role="radiogroup" aria-labelledby="chat-mode-title" aria-describedby="chat-mode-hint">
+				{#each CHAT_MODES as mode (mode)}
+					<label class={{ chosen: ui.chatMode === mode }}>
+						<input type="radio" name="chat-mode" value={mode} checked={ui.chatMode === mode} aria-describedby="chat-mode-{mode}" aria-label={CHAT_MODE_TEXT[mode].name} onchange={() => void ui.setChatMode(mode)} />
+						<span><b>{CHAT_MODE_TEXT[mode].name}</b><span class="hint block" id="chat-mode-{mode}">{CHAT_MODE_TEXT[mode].description}</span></span>
+					</label>
+				{/each}
+			</div>
 		</section>
 		{#if ui.tokenRequired}
 			<section class="card flex flex-col gap-2">
@@ -89,6 +106,12 @@
 </div>
 
 <style>
+	.chat-modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .625rem; margin-top: .75rem; }
+	.chat-modes label { display: flex; align-items: flex-start; gap: .625rem; padding: .75rem; border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; transition: border-color 140ms ease-out, background-color 140ms ease-out; }
+	.chat-modes label:hover { background: var(--accent); }
+	.chat-modes label.chosen { border-color: var(--primary); background: var(--secondary); }
+	.chat-modes input { flex: none; margin-top: .25rem; accent-color: var(--primary); }
+	.chat-modes b { font-weight: 600; }
 	@media (max-width: 44rem) {
 		.projects, .projects tbody, .projects tr, .projects td { display: block; }
 		.projects tr { padding: .625rem 0; border-block-start: 1px solid var(--border); }

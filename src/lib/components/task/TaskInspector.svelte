@@ -240,7 +240,7 @@
 	</div>
 {/snippet}
 
-<article class={['inspector', ui.inspectorFull && 'full']} aria-label="Task details">
+<article class={['inspector', ui.inspectorFull && 'full', ui.chatMode === 'terminal' && 'chat-terminal']} data-chat-mode={ui.chatMode} aria-label="Task details">
 	<div class="line">
 		{#if project}
 			<span class="dot" style="--c:{projectTone(ui.projects, project.id)}"></span>
@@ -311,7 +311,7 @@
 			{#if changesOpen && detail}
 				<Changes {detail} />
 			{:else}
-				{#if !detail}<div class="history"><div class="column"><Skeleton kind="log" label="Loading the conversation" count={3} /></div></div>{:else}<Chat {entries} {run} checks={evidence?.checks ?? []} {conversation} outgoing={outgoing.filter((m) => m.conversation === conversation)} {working} />{/if}
+				{#if !detail}<div class="history"><div class="column"><Skeleton kind="log" label="Loading the conversation" count={3} /></div></div>{:else}<Chat {entries} {run} checks={evidence?.checks ?? []} {conversation} outgoing={outgoing.filter((m) => m.conversation === conversation)} {working} chatMode={ui.chatMode} />{/if}
 			{/if}
 			{#if ui.executionOpen && detail}
 				<Execution
@@ -436,6 +436,7 @@
 							onrevise={(id, text) => (revised[id] = text)}
 							{links}
 							onsend={send}
+							chatMode={ui.chatMode}
 						/>
 					{/key}
 				{/if}

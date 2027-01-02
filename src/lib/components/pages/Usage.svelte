@@ -3,7 +3,7 @@
 	import EmptyState from '$lib/components/common/EmptyState.svelte';
 	import PageHeader from '$lib/components/common/PageHeader.svelte';
 	import { PROVIDER_COLOR } from '$lib/format';
-	import { PROVIDER_LABEL, type Provider, type QuotaWindow, type Run, type UsageTotals, type Workflow } from '$shared/types';
+	import { PROVIDER_LABEL, type Machine, type Provider, type QuotaWindow, type Run, type UsageTotals, type Workflow } from '$shared/types';
 	import { api, attempt, query } from '$lib/api';
 	import { cost, dateTime, tokens } from '$lib/format';
 	import { ui } from '$lib/stores/state.svelte';
@@ -90,11 +90,50 @@
 		return list;
 	});
 
-	const refreshQuota = () =>
-		attempt(async () => {
-			for (const machine of ui.machines) await api('POST', `/api/machines/${machine.id}/quota`).catch(() => null);
-			data = await api('GET', `/api/usage${query({ ...bounds(), bucket, offset: -new Date().getTimezoneOffset() })}`);
-		});
+	const QUOTA_ORDER = ['claude', 'antigravity', 'codex'] as const;
+	/** Computers asked for their quota since this page was opened, and whether they answered. */
+	let asked = $state<Record<string, 'answered' | 'failed'>>({});
+	let refreshing = $state(false);
+
+	/** Every provider on every computer, so a missing reading is said instead of left out. */
+	const quotas = $derived(
+		QUOTA_ORDER.map((provider) => ({
+			provider,
+			used: data?.breakdowns.provider?.find((row) => row.key === provider) ?? null,
+			machines: ui.machines.map((machine) => {
+				const windows = (data?.quotas ?? []).filter((q) => q.provider === provider && q.machineId === machine.id);
+				return { machine, windows, missing: windows.length ? '' : whyMissing(provider, machine) };
+			})
+		}))
+	);
+
+	function whyMissing(provider: Provider, machine: Machine): string {
+		const cli = machine.clis?.find((c) => c.provider === provider);
+		if (cli && !cli.available) return 'not installed or not working on this computer.';
+		if (provider === 'claude') return 'Claude Code reports its quota only while it works on a task.';
+		if (asked[machine.id] === 'failed') return 'this computer could not be asked.';
+		if (asked[machine.id]) return 'the CLI gave no quota when asked. Check that it is signed in.';
+		return 'not read yet. Choose Refresh to ask the CLI.';
+	}
+
+	const percent = (value: number | null) => (value === null ? 'unavailable' : `${Math.round(value)}%`);
+
+	async function refreshQuota() {
+		refreshing = true;
+		await Promise.all(
+			ui.machines.map(async ({ id, name }) => {
+				try {
+					await api('POST', `/api/machines/${id}/quota`);
+					asked[id] = 'answered';
+				} catch (error) {
+					asked[id] = 'failed';
+					ui.notify(`${name}: ${(error as Error).message}`, true);
+				}
+			})
+		);
+		await attempt(async () => (data = await api('GET', `/api/usage${query({ ...bounds(), bucket, offset: -new Date().getTimezoneOffset() })}`)));
+		refreshing = false;
+	}
 </script>
 
 <div class="h-full overflow-auto p-6">
@@ -122,6 +161,43 @@
 				“—” means the provider did not report the value. Cached and reasoning tokens are already inside input and output.
 				Cost is only what a provider itself reported; it is not your subscription spend.
 			</p>
+
+			<section class="card" aria-labelledby="quota-title">
+				<div class="mb-2 flex flex-wrap items-center gap-2">
+					<h2 class="font-semibold" id="quota-title">Quota by provider</h2>
+					<Button size="xs" variant="outline" disabled={refreshing} onclick={refreshQuota}>{refreshing ? 'Refreshing…' : 'Refresh'}</Button>
+					<span class="hint">As reported by each CLI. Never estimated from token counts.</span>
+				</div>
+				<div class="grid gap-3 lg:grid-cols-3">
+					{#each quotas as { provider, used, machines } (provider)}
+						<div class="border-border min-w-0 rounded-md border p-3" role="group" aria-label="{PROVIDER_LABEL[provider]} quota">
+							<h3 class="flex items-center gap-2 font-semibold"><span class="size-2.5 rounded-sm" style="background:{PROVIDER_COLOR[provider]}"></span>{PROVIDER_LABEL[provider]}</h3>
+							<p class="hint">{used ? `${used.total === null ? 'Token count unavailable' : `${tokens(used.total)} tokens${used.partial ? ' (partial)' : ''}`} in this period` : 'No tokens used in this period'}</p>
+							{#each machines as { machine, windows, missing } (machine.id)}
+								<div class="mt-3">
+									{#if ui.machines.length > 1}<p class="text-xs font-medium">{machine.name}</p>{/if}
+									{#each windows as quota (quota.name)}
+										{const spent = $derived(quota.usedPercent ?? (quota.remainingPercent === null ? null : 100 - quota.remainingPercent))}
+										{const left = $derived(quota.remainingPercent ?? (quota.usedPercent === null ? null : Math.max(0, 100 - quota.usedPercent)))}
+										<div class="py-1.5">
+											<p class="break-words">{quota.name}</p>
+											{#if spent !== null}
+												<div class="bg-muted my-1 h-2 overflow-hidden rounded" role="meter" aria-label="{quota.name} used" aria-valuenow={spent} aria-valuemin="0" aria-valuemax="100">
+													<div class="h-full rounded-r bg-[var(--primary)]" style="width:{Math.min(100, spent)}%"></div>
+												</div>
+											{/if}
+											<p class="tabular-nums">Used: {percent(spent)} · Remaining: {percent(left)}</p>
+											<p class="hint">{quota.resetsAt === null ? 'Reset time: unavailable' : quota.resetsAt <= Date.now() ? `Reset ${dateTime(quota.resetsAt)}; this reading may be out of date` : `Resets ${dateTime(quota.resetsAt)}`} · seen {dateTime(quota.observedAt)}</p>
+										</div>
+									{:else}
+										<p class="hint"><strong>Unavailable:</strong> {missing}</p>
+									{/each}
+								</div>
+							{/each}
+						</div>
+					{/each}
+				</div>
+			</section>
 
 			{#if !data.series.length}
 				<EmptyState icon={ChartColumn} title="No usage in this period" text="Run a task and its token use shows up here." />
@@ -181,27 +257,6 @@
 						</tbody>
 					</table>
 				{/if}
-			</section>
-
-			<section class="card">
-				<div class="mb-2 flex items-center gap-2">
-					<h2 class="font-semibold">Quota</h2>
-					<Button size="xs" variant="outline" onclick={refreshQuota}>Refresh</Button>
-					<span class="hint">As reported by each CLI. Never estimated from token counts.</span>
-				</div>
-				{#each data.quotas as quota (quota.machineId + quota.provider + quota.name)}
-					{const used = $derived(quota.usedPercent ?? (quota.remainingPercent === null ? null : 100 - quota.remainingPercent))}
-					<div class="flex flex-wrap items-center gap-2 py-1">
-						<span class="w-64">{PROVIDER_LABEL[quota.provider]} · {quota.name} · {ui.machineName(quota.machineId)}</span>
-						<div class="bg-muted h-2 w-48 overflow-hidden rounded" role="meter" aria-label="{quota.name} used" aria-valuenow={used ?? undefined} aria-valuemin="0" aria-valuemax="100">
-							<div class="h-full rounded-r bg-[var(--primary)]" style="width:{Math.min(100, used ?? 0)}%"></div>
-						</div>
-						<span class="tabular-nums">{used === null ? 'unavailable' : `${Math.round(used)}% used`}</span>
-						<span class="hint">{quota.resetsAt ? `resets ${dateTime(quota.resetsAt)}` : ''} · seen {dateTime(quota.observedAt)}</span>
-					</div>
-				{:else}
-					<p class="hint">No quota has been reported yet.</p>
-				{/each}
 			</section>
 		{/if}
 	</div>

@@ -1,3 +1,8 @@
+<script module lang="ts">
+	/** Files waiting in each draft, so a visit to another screen (Settings, say) does not drop them. */
+	const keptFiles = new Map<string, File[]>();
+</script>
+
 <script lang="ts">
 	import { onDestroy, tick, untrack, type Snippet } from 'svelte';
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
@@ -14,7 +19,7 @@
 	import { SLASH_COMMANDS, skillToken, slashCommand, type QueuedMessage } from '$lib/domain/chat';
 	import { PROVIDER_NAME } from '$lib/format';
 	import { composing, pressedEnter } from '$lib/keys';
-	import { ui } from '$lib/stores/state.svelte';
+	import { ui, type ChatMode } from '$lib/stores/state.svelte';
 	import ChatAttachments from './ChatAttachments.svelte';
 	import ProviderLogin from '$lib/components/shell/ProviderLogin.svelte';
 
@@ -30,7 +35,8 @@
 		queue,
 		onrevise,
 		onsend,
-		links
+		links,
+		chatMode = 'desktop'
 	}: {
 		recipient: Session;
 		name: string;
@@ -48,13 +54,20 @@
 		onsend: (text: string) => () => void;
 		/** Shown beside the hint under the message box. */
 		links: Snippet;
+		/** Looks only. Switching keeps this component, and so the draft and attachments. */
+		chatMode?: ChatMode;
 	} = $props();
 
 	// The parent remounts this for every task and agent, so each keeps its own draft.
 	let text = $state(untrack(() => (draftKey && localStorage.getItem(draftKey)) || ''));
 	let area = $state<HTMLTextAreaElement | null>(null);
 	let caret = $state(untrack(() => text.length));
-	let attachments = $state<File[]>([]);
+	let attachments = $state<File[]>(untrack(() => (draftKey && keptFiles.get(draftKey)) || []));
+	$effect(() => {
+		if (!draftKey) return;
+		if (attachments.length) keptFiles.set(draftKey, [...attachments]);
+		else keptFiles.delete(draftKey);
+	});
 	const uploaded = new WeakMap<File, string>();
 	let sending = $state(false);
 	let login = $state(false);
@@ -249,7 +262,9 @@
 			content = [content, 'Attached files on this machine:', ...paths].filter(Boolean).join('\n');
 		}
 		const settled = onsend(content);
+		const files = [...attachments];
 		change('');
+		if (key) keptFiles.delete(key);
 		const sent = await post(path, { content });
 		settled();
 		sending = false;
@@ -262,6 +277,7 @@
 		const restored = typed ? `${previous}\n${typed}` : previous;
 		if (!gone) change(restored);
 		else if (key) localStorage.setItem(key, restored);
+		if (key && files.length) keptFiles.set(key, [...files, ...(gone ? (keptFiles.get(key) ?? []) : [])]);
 	}
 
 	/** Runs one of the listed commands; anything else is refused, never executed. */
@@ -401,21 +417,24 @@
 		</div>
 	{/if}
 
-	<textarea
-		bind:this={area}
-		readonly={sending && attachments.length > 0}
-		aria-label="Message"
-		aria-controls={menuOpen ? 'composer-menu' : undefined}
-		aria-activedescendant={menuOpen && items[active] ? `composer-option-${active}` : undefined}
-		placeholder="Message {name}… (/ commands, $ skills, @ files)"
-		value={text}
-		oninput={(e) => {
-			dismissed = null;
-			change(e.currentTarget.value, e.currentTarget.selectionStart);
-		}}
-		onselectionchange={(e) => (caret = e.currentTarget.selectionStart)}
-		{onkeydown}
-	></textarea>
+	<div class="prompt">
+		{#if chatMode === 'terminal'}<span class="sign" aria-hidden="true">❯</span>{/if}
+		<textarea
+			bind:this={area}
+			readonly={sending && attachments.length > 0}
+			aria-label="Message"
+			aria-controls={menuOpen ? 'composer-menu' : undefined}
+			aria-activedescendant={menuOpen && items[active] ? `composer-option-${active}` : undefined}
+			placeholder="Message {name}… (/ commands, $ skills, @ files)"
+			value={text}
+			oninput={(e) => {
+				dismissed = null;
+				change(e.currentTarget.value, e.currentTarget.selectionStart);
+			}}
+			onselectionchange={(e) => (caret = e.currentTarget.selectionStart)}
+			{onkeydown}
+		></textarea>
+	</div>
 
 	<div class="controls">
 		<div class="settings">
@@ -492,6 +511,8 @@
 {/if}
 
 <style>
+	/* Only the terminal look gives the prompt a box of its own. */
+	.prompt { display: contents; }
 	.controls,
 	.settings,
 	.send {
