@@ -36,7 +36,7 @@ npm run test:live    # Smoke test against real installed CLIs in a throwaway fol
 ### Test Layout
 
 - `tests/unit/` — Pure state-machine transitions, CLI argument policies, and UI domain helpers (`chat`, `tasks`).
-- `tests/integration/` — Domain-scoped integration suites (`access`, `core-local-host`, `ssh-remote`, `provider-adapters`, `skills-harness`, `orchestration-engine`, `usage-accounting`, `git-cross-machine`, `intervention`, `live`, `notifications`, `robustness`, `workspace`).
+- `tests/integration/` — Domain-scoped integration suites (`access`, `core-local-host`, `ssh-remote`, `provider-adapters`, `skills-harness`, `orchestration-engine`, `usage-accounting`, `git-cross-machine`, `intervention`, `live`, `notifications`, `robustness`, `workspace`, `resources`, `containment`).
 - `tests/e2e/` — Full-stack browser flows via Playwright.
 - `tests/live/` — Optional live CLI verification script (`live-check.ts`).
 

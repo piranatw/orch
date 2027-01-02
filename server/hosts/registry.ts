@@ -4,8 +4,8 @@ import { PROVIDERS, type CliInfo, type Machine, type Provider, type QuotaWindow 
 import type { Config } from '../config.ts';
 import * as t from '../db/schema.ts';
 import { ADAPTERS } from '../providers/index.ts';
-import { parseAgyUsage } from '../providers/antigravity.ts';
 import { detectCli, type QuotaReading } from '../providers/types.ts';
+import type { Isolation } from '../resources/isolation.ts';
 import { newId, type Store } from '../store.ts';
 import { LocalHost } from './local.ts';
 import { discoverAliases, HostKeyError, resolveAlias, SshHost } from './ssh.ts';
@@ -35,7 +35,8 @@ export class Machines {
 
 	constructor(
 		private store: Store,
-		private config: Config
+		private config: Config,
+		private isolation: Isolation | null = null
 	) {}
 
 	/** The server itself is always available as a machine. */
@@ -74,7 +75,7 @@ export class Machines {
 		if (!host) {
 			host =
 				machine.kind === 'local'
-					? new LocalHost(machine, this.config.home)
+					? new LocalHost(machine, this.config.home, this.isolation)
 					: new SshHost(machine, (connected, detail) => this.setStatus(id, connected, detail));
 			this.hosts.set(id, host);
 		}
@@ -256,13 +257,22 @@ export class Machines {
 		if (windows.length) this.store.bus.publish({ topic: 'usage', id: provider });
 	}
 
-	/** Only Antigravity offers a command for quota; Claude reports it during turns. */
+	/** Codex and Antigravity are asked; Claude reports its quota during turns. */
 	async refreshQuota(machineId: string): Promise<QuotaWindow[]> {
-		const cli = await this.cli(machineId, 'antigravity');
-		if (cli.available && cli.path) {
-			const result = await this.host(machineId).exec([cli.path, 'usage'], { timeoutMs: 45_000 });
-			this.recordQuota('antigravity', machineId, parseAgyUsage(result.stdout));
+		const readings = [];
+		for (const provider of PROVIDERS) {
+			const readQuota = ADAPTERS[provider].readQuota;
+			if (!readQuota) continue;
+			const cli = await this.cli(machineId, provider);
+			if (!cli.available || !cli.path) continue;
+			// One CLI failing must not hide the other's quota. Earlier readings keep their time.
+			readings.push(
+				readQuota(this.host(machineId), cli.path)
+					.catch(() => [])
+					.then((windows) => this.recordQuota(provider, machineId, windows))
+			);
 		}
+		await Promise.all(readings);
 		return this.quotas();
 	}
 

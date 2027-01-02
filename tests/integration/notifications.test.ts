@@ -20,7 +20,7 @@ let fixtures: Fixtures;
 let count = 0;
 
 async function start() {
-	const config = loadConfig({ AW_HOME: join(dir, 'home'), AW_ROOTS: root, AW_PORT: '0' });
+	const config = loadConfig({ AW_HOME: join(dir, 'home'), AW_ROOTS: root, AW_PORT: '0', AW_RESOURCE_GUARD: 'off' });
 	running = createApp(config, { mail: async (mail) => void sent.push(mail) });
 	await new Promise<void>((r) => running.server.listen(0, '127.0.0.1', () => r()));
 	url = `http://127.0.0.1:${(running.server.address() as AddressInfo).port}`;

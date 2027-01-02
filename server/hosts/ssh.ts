@@ -199,6 +199,7 @@ export class SshHost implements Host {
 				const err: Buffer[] = [];
 				let size = 0;
 				let code = 0;
+				const until = options.holdInputUntil;
 				const timer = setTimeout(() => {
 					channel.close();
 					reject(new Error('Remote command timed out'));
@@ -206,6 +207,7 @@ export class SshHost implements Host {
 				channel.on('data', (d: Buffer) => {
 					size += d.length;
 					if (size <= MAX_OUTPUT) out.push(d);
+					if (until && !channel.writableEnded && Buffer.concat(out).includes(until)) channel.end();
 				});
 				channel.stderr.on('data', (d: Buffer) => err.push(d));
 				channel.on('exit', (status: number | null) => (code = status ?? 128));
@@ -213,7 +215,8 @@ export class SshHost implements Host {
 					clearTimeout(timer);
 					resolve({ code, stdout: Buffer.concat(out).toString(), stderr: Buffer.concat(err).toString() });
 				});
-				channel.end(options.input ?? '');
+				if (until) channel.write(options.input ?? '');
+				else channel.end(options.input ?? '');
 			});
 		});
 	}
@@ -330,6 +333,13 @@ export class SshHost implements Host {
 		if (!pid) throw new Error(result.stderr || 'Could not start the remote process');
 		return pid;
 	}
+
+	/** Limits on another computer are set up there, by its owner. */
+	async contain<T extends string[] | null>(argv: T): Promise<T> {
+		return argv;
+	}
+
+	async release(): Promise<void> {}
 
 	async isAlive(pid: number, marker: string): Promise<boolean> {
 		const result = await this.exec(['ps', '-ww', '-o', 'command=', '-p', String(pid)]);

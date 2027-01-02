@@ -12,6 +12,8 @@ export function openDatabase(home: string): Db {
 	sqlite.pragma('journal_mode = WAL');
 	sqlite.pragma('foreign_keys = ON');
 	sqlite.pragma('busy_timeout = 5000');
+	// The write-ahead log shrinks again after a large write.
+	sqlite.pragma('journal_size_limit = 8388608');
 	const db = drizzle(sqlite, { schema }) as Db;
 	migrate(db, { migrationsFolder: join(APP_ROOT, 'server/db/migrations') });
 	return db;

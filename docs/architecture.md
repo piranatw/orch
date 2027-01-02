@@ -11,6 +11,7 @@ server/
    ├─ providers/      CodexAdapter · AntigravityAdapter · ClaudeAdapter
    ├─ jobs/           Detached CLI processes that log to disk
    ├─ hosts/          LocalHost · SshHost (ssh2 + SFTP)
+   ├─ resources/      Limits for agents, admission control, clean-up
    ├─ terminals/      node-pty / SSH PTY, tmux persistence
    ├─ files/ git/     Confined file access, git evidence and worktrees
    ├─ notifications/  Email notification triggers and SMTP/sendmail transport
@@ -33,6 +34,8 @@ src/                  Svelte 5 SPA (domain, stores, feature components)
 **Three separate identifiers.** `sessions.id` (application), `sessions.nativeSessionId` (provider conversation), and `turns.pid` / `sessions.tmuxName` (process).
 
 **Evidence is measured.** Diffs come from git trees, commands and exit codes from provider tool events, and verification commands are run by the engine. A failed check can never be approved, whatever a reviewer says.
+
+**Agents are guests on the computer.** Each local agent runs in its own cgroup, and starts only if limits, free memory and pressure allow it. The running task row is the reservation. See [resources.md](resources.md).
 
 **Interruptions continue the same step.** A temporary provider error (rate limit, overload, network) is retried up to twice, after 15 and 60 seconds; a used-up plan is not. A permission request lost in a restart ends that turn and continues it so the agent can ask again. Either way the agent is told that part of the step may already be done. Time spent waiting for a permission answer does not count towards the runtime budget.
 

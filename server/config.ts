@@ -15,6 +15,10 @@ export interface Config {
 	roots: string[];
 	/** Only set when the app can be reached from outside this computer; null means no sign-in. */
 	accessToken: string | null;
+	/** False turns off limits, waiting for room and clean-up altogether. */
+	resourceGuard: boolean;
+	/** The systemd slice that holds every local agent. */
+	workerSlice: string;
 }
 
 function secretFile(path: string): string {
@@ -46,6 +50,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		port: Number(env.AW_PORT || 4317),
 		allowedHosts,
 		roots: (env.AW_ROOTS || dirname(APP_ROOT)).split(':').filter(Boolean),
-		accessToken: loopback && !allowedHosts.length ? null : secretFile(join(home, 'config', 'access-token'))
+		accessToken: loopback && !allowedHosts.length ? null : secretFile(join(home, 'config', 'access-token')),
+		resourceGuard: env.AW_RESOURCE_GUARD !== 'off',
+		workerSlice: env.AW_WORKER_SLICE || 'orch-workers.slice'
 	};
 }

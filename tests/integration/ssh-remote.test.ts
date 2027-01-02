@@ -4,6 +4,8 @@ import WebSocket from 'ws';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { jobErrors, pollJob, startJob } from '../../server/jobs/job.ts';
 import { discoverAliases } from '../../server/hosts/ssh.ts';
+import { codexAdapter } from '../../server/providers/codex.ts';
+import { installFixtures } from '../fixtures/install.ts';
 import { startServer, until, type TestServer } from '../helpers.ts';
 import { startSshd } from '../sshd.ts';
 
@@ -91,6 +93,11 @@ describe('SSH machines', () => {
 		expect(await host.stat(join(remote, 'injected'))).toBeNull();
 	});
 
+	it('reads Codex quota from a remote machine', async () => {
+		const quota = await codexAdapter.readQuota!(s.app.machines.host(machineId), installFixtures(s.dir).cliPaths.codex);
+		expect(quota.map((q) => [q.name, q.usedPercent])).toEqual([['five hour', 6], ['weekly', 7]]);
+	});
+
 	it('keeps a remote terminal running across disconnects and server restarts', async () => {
 		const created = await s.api('POST', '/api/terminals', { machineId, cwd: remote });
 		expect(created.status, JSON.stringify(created.data)).toBe(200);
@@ -100,7 +107,8 @@ describe('SSH machines', () => {
 			const ws = new WebSocket(`${s.url.replace('http', 'ws')}/ws/terminal?session=${id}&cols=100&rows=30`, {
 				headers: { origin: s.url, cookie: s.cookie }
 			});
-			await new Promise((resolve, reject) => ws.on('open', resolve).on('error', reject));
+			// tmux discards what is typed before its client is on screen.
+			await new Promise((resolve, reject) => ws.once('message', resolve).on('error', reject));
 			ws.send(JSON.stringify({ type: 'input', data: `${command}\r` }));
 			await until(() => {
 				try {

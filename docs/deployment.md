@@ -23,26 +23,14 @@ Use **Another computer** with an SSH alias or `user@host`, verify the SSH host k
 
 ## Running as a `systemd` User Service
 
-Create `~/.config/systemd/user/orch.service`:
-
-```ini
-[Service]
-WorkingDirectory=%h/orch
-ExecStart=/usr/bin/env npm start
-# Keep running agents and tmux sessions alive when this service restarts.
-KillMode=process
-Restart=on-failure
-
-[Install]
-WantedBy=default.target
-```
-
-Enable and persist across logouts:
-
 ```bash
+install -Dm644 deploy/systemd/orch.service ~/.config/systemd/user/orch.service
+systemctl --user daemon-reload
 systemctl --user enable --now orch
 loginctl enable-linger "$USER"
 ```
+
+Agents and terminals survive a restart of this service. On a server that is shared with other services, also read [Resource protection](resources.md).
 
 If `codex`, `agy`, or `claude` are not on the service's default `PATH`, set their full paths on the **Machines** page.
 

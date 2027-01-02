@@ -29,4 +29,9 @@ else
 	echo "cannot enter the working directory" >>"$d/stderr"
 	code=126
 fi
+# In a scope of our own, the kernel counts what it had to end for using too much memory.
+g=$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null)
+case $g in
+*/orch-job-*.scope) sed -n 's/^oom_kill //p' "/sys/fs/cgroup$g/memory.events" >"$d/oom" 2>/dev/null ;;
+esac
 echo "$code" >"$d/exit.tmp" && mv "$d/exit.tmp" "$d/exit"

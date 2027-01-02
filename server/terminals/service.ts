@@ -123,12 +123,14 @@ export class Terminals {
 		});
 
 		try {
+			// Signing in may need the desktop's key store; a shell is yours and not an agent's.
+			const limits = { name: `orch-term-${session.id}`, own: input.provider === 'shell' || Boolean(input.login) };
 			const size = { cols: input.cols ?? 100, rows: input.rows ?? 30 };
 			const tmux = await this.tmux(host);
 			if (tmux) {
 				const tmuxName = session.id.replace(/[^\w-]/g, '');
 				// Passing several words makes tmux execute them directly, without a shell.
-				const command = argv ? ['env', ...argv] : [];
+				const command = (await host.contain(argv ? ['env', ...argv] : null, limits)) ?? [];
 				const result = await host.exec([
 					...tmux.argv, 'new-session', '-d', '-s', tmuxName, '-c', cwd,
 					'-x', String(size.cols), '-y', String(size.rows), ...command
@@ -136,7 +138,7 @@ export class Terminals {
 				if (result.code !== 0) throw new Error(result.stderr || 'tmux could not start the session');
 				this.store.updateSession(session.id, { tmuxName, status: 'running' });
 			} else {
-				this.hold(session.id, await host.openPty({ argv, cwd, ...size }));
+				this.hold(session.id, await host.openPty({ argv: await host.contain(argv, limits), cwd, ...size }));
 				this.store.updateSession(session.id, {
 					status: 'running',
 					note: `${session.note} tmux is not installed: this terminal ends if the server stops.`.trim()

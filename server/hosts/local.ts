@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import * as pty from 'node-pty';
 import type { FileEntry, Machine } from '../../shared/types.ts';
+import type { ContainOptions, Isolation } from '../resources/isolation.ts';
 import { cleanEnv } from './env.ts';
 import type { ExecOptions, ExecResult, FileStat, Host, Pty, PtyOptions } from './types.ts';
 
@@ -13,7 +14,8 @@ const MAX_OUTPUT = 20 * 1024 * 1024;
 export class LocalHost implements Host {
 	constructor(
 		readonly machine: Machine,
-		private data: string
+		private data: string,
+		private isolation: Isolation | null = null
 	) {}
 
 	async dataDir(): Promise<string> {
@@ -38,7 +40,14 @@ export class LocalHost implements Host {
 				}
 			);
 			child.stdin?.on('error', () => {});
-			child.stdin?.end(options.input ?? '');
+			const until = options.holdInputUntil;
+			if (!until) return void child.stdin?.end(options.input ?? '');
+			child.stdin?.write(options.input ?? '');
+			let seen = '';
+			child.stdout?.on('data', (d) => {
+				seen += d;
+				if (seen.includes(until)) child.stdin?.end();
+			});
 		});
 	}
 
@@ -129,6 +138,14 @@ export class LocalHost implements Host {
 		});
 		child.unref();
 		return child.pid!;
+	}
+
+	async contain<T extends string[] | null>(argv: T, options: ContainOptions): Promise<T | string[]> {
+		return this.isolation ? this.isolation.contain(argv, options) : argv;
+	}
+
+	async release(name: string): Promise<void> {
+		await this.isolation?.release(name);
 	}
 
 	async isAlive(pid: number, marker: string): Promise<boolean> {

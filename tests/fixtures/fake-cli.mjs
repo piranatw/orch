@@ -28,12 +28,29 @@ if (provider === 'codex' && args[0] === 'debug') {
 	console.log(JSON.stringify({ models: [{ slug: 'fixture-codex', display_name: 'Fixture Codex', visibility: 'list', supported_reasoning_levels: [{ effort: 'low' }, { effort: 'high' }] }] }));
 	process.exit(0);
 }
+// Like codex-cli 0.180.0, this answers a little later and quits without answering once stdin ends.
+if (provider === 'codex' && args[0] === 'app-server') {
+	const { createInterface } = await import('node:readline');
+	const window = (usedPercent, windowDurationMins, resetsAt) => ({ usedPercent, windowDurationMins, resetsAt });
+	const rateLimits = { limitId: 'codex', limitName: null, primary: window(6, 300, 1798839766), secondary: window(7, 10080, 1799289031) };
+	const answer = control.quota?.codex ?? { result: { rateLimits, rateLimitsByLimitId: { codex: rateLimits } } };
+	if (answer === 'fail') process.exit(1);
+	const input = createInterface({ input: process.stdin });
+	input.on('line', (line) => {
+		const { id, method } = JSON.parse(line);
+		if (method === 'initialize') out({ id, result: { userAgent: 'fixture' } });
+		if (method === 'account/rateLimits/read') setTimeout(() => out({ id, ...answer }), 200);
+	});
+	await new Promise((resolve) => input.on('close', resolve));
+	process.exit(0);
+}
 if (provider === 'antigravity' && args[0] === 'models') {
 	console.log('gemini-4-neon-medium\tGemini Neon (Medium)\nfixture-neon\tFixture Neon');
 	process.exit(0);
 }
 if (provider === 'antigravity' && args[0] === 'usage') {
-	console.log('Gemini Models\tWeekly Limit Remaining\t90%\t2027-01-01T00:00:00Z');
+	if (control.quota?.antigravity === 'fail') process.exit(1);
+	console.log(control.quota?.antigravity ?? 'Gemini Models\tWeekly Limit Remaining\t90%\t2027-01-01T00:00:00Z');
 	process.exit(0);
 }
 
@@ -202,7 +219,7 @@ if (provider === 'claude') {
 		out({ type: 'assistant', session_id: id, parent_tool_use_id: null, message: { id: message, model, content: [{ type: 'tool_use', id: toolId, name: tool.command ? 'Bash' : 'Write', input: tool.command ? { command: tool.command } : { file_path: tool.path } }], usage: { ...api, output_tokens: 3 } } });
 		out({ type: 'user', session_id: id, message: { content: [{ type: 'tool_result', tool_use_id: toolId, content: tool.output, is_error: tool.exit !== 0 }] } });
 	});
-	out({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { five_hour: { utilization: 0.25, resetsAt: 1798204200 } } } });
+	out({ type: 'rate_limit_event', rate_limit_info: control.quota?.claude ?? { unifiedWindows: { five_hour: { utilization: 0.25, resetsAt: 1798204200 } } } });
 	out({ type: 'assistant', session_id: id, parent_tool_use_id: null, message: { id: `${message}_b`, model, content: [{ type: 'text', text: reply }], usage: { ...api, output_tokens: 3 } } });
 	await new Promise((r) => setTimeout(r, delay));
 	out({

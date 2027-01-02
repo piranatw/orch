@@ -2,6 +2,7 @@
 // own worktree; their patches are combined on an integration branch for review.
 
 import { and, eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
 import type { Gate, PermissionMode, Project, RoleSpec, WorkflowDefinition, WorkspaceChoice } from '../../shared/types.ts';
 import * as t from '../db/schema.ts';
@@ -42,6 +43,10 @@ export interface WorkspaceState {
 	/** Immutable integration revision measured by the current evidence. */
 	measured?: { commit: string; round: number; createdAt: number };
 	activeSince?: number;
+	/** Since when nothing could run because the computer was busy. */
+	heldSince?: number | null;
+	/** Roles moved to another computer before they started, with their original settings. */
+	placed?: Record<string, RoleSpec>;
 	control?: PlanControl;
 }
 
@@ -218,7 +223,9 @@ export class Changes {
 		}
 
 		for (const command of definition.policies.checkCommands) {
-			const result = await host.exec(['/bin/sh', '-c', command], { cwd: directory, timeoutMs: CHECK_TIMEOUT });
+			const name = `orch-check-${randomUUID().slice(0, 12)}`;
+			const result = await host.exec(await host.contain(['/bin/sh', '-c', command], { name }), { cwd: directory, timeoutMs: CHECK_TIMEOUT });
+			await host.release(name);
 			const output = redact(`${result.stdout}${result.stderr}`).slice(-4000);
 			checks.push({ command, exitCode: result.code, output });
 			if (result.code !== 0) problems.push(`Verification command failed (exit ${result.code}): ${command}\n${output.slice(-1200)}`);

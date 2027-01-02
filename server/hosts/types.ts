@@ -1,8 +1,11 @@
 import type { FileEntry, Machine } from '../../shared/types.ts';
+import type { ContainOptions } from '../resources/isolation.ts';
 
 export interface ExecOptions {
 	cwd?: string;
 	input?: string | Buffer;
+	/** Keeps stdin open until stdout contains this text, for programs that quit at end of input. */
+	holdInputUntil?: string;
 	env?: Record<string, string>;
 	timeoutMs?: number;
 }
@@ -54,6 +57,10 @@ export interface Host {
 	remove(path: string): Promise<void>;
 	/** Starts a process that keeps running if this server or the connection stops. */
 	startDetached(argv: string[]): Promise<number>;
+	/** The same command, kept within the resource limits for agents where this machine has them. */
+	contain<T extends string[] | null>(argv: T, options: ContainOptions): Promise<T | string[]>;
+	/** Ends what a finished contained command left running. */
+	release(name: string): Promise<void>;
 	isAlive(pid: number, marker: string): Promise<boolean>;
 	signalTree(pid: number, signal: 'INT' | 'TERM' | 'KILL'): Promise<void>;
 	openPty(options: PtyOptions): Promise<Pty>;

@@ -1,0 +1,22 @@
+# The Orch server itself (control plane). Agents do not run in here: each one gets its own
+# scope in orch-workers.slice, so an agent that uses up its allowance cannot end the server.
+# Install as ~/.config/systemd/user/orch.service
+[Unit]
+Description=Orch
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Slice=orch.slice
+WorkingDirectory=%h/orch
+ExecStart=/usr/bin/env npm start
+# Terminals and agents that could not be isolated survive a restart of the server.
+KillMode=process
+Restart=on-failure
+RestartSec=10
+MemoryHigh=1G
+MemoryMax=1536M
+TasksMax=512
+
+[Install]
+WantedBy=default.target

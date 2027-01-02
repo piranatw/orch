@@ -7,7 +7,7 @@ import { posix } from 'node:path';
 import type { Provider } from '../../shared/types.ts';
 import * as t from '../db/schema.ts';
 import type { Machines } from '../hosts/registry.ts';
-import { cleanJob, jobAlive, jobErrors, pollJob, startJob } from '../jobs/job.ts';
+import { cleanJob, jobAlive, jobErrors, jobOutOfMemory, pollJob, startJob } from '../jobs/job.ts';
 import { ADAPTERS } from '../providers/index.ts';
 import { clip, type Access, type Parser, type ProviderEvent } from '../providers/types.ts';
 import { redact } from '../security/redact.ts';
@@ -193,9 +193,16 @@ export class TurnRunner {
 			if (poll.exitCode !== null || !alive) {
 				const stderr = await jobErrors(host, turn.jobDir).catch(() => '');
 				const ok = poll.exitCode === 0 && result !== null && result.ok;
+				const killed = await jobOutOfMemory(host, turn.jobDir).catch(() => 0);
+				if (killed) {
+					this.store.addEvent({
+						runId: initial.runId, sessionId: initial.id, turnId, type: 'system', dedupeKey: `${turnId}:memory`,
+						payload: { resource: 'memory', message: `${killed} process(es) of this agent were ended because its memory allowance was used up` }
+					});
+				}
 				const error = ok
 					? null
-					: (result?.error ?? lastError) || stderr.trim() || (poll.exitCode === null ? 'The process disappeared' : `Exited with code ${poll.exitCode}`);
+					: (killed ? 'The memory allowance for one agent was used up. ' : '') + ((result?.error ?? lastError) || stderr.trim() || (poll.exitCode === null ? 'The process disappeared' : `Exited with code ${poll.exitCode}`));
 				return this.finish(turnId, {
 					ok,
 					text: result?.text ?? '',

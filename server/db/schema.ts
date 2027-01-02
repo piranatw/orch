@@ -165,7 +165,7 @@ export const tasks = sqliteTable(
 		createdAt: time('created_at'),
 		updatedAt: time('updated_at')
 	},
-	(t) => [uniqueIndex('tasks_key').on(t.runId, t.key)]
+	(t) => [uniqueIndex('tasks_key').on(t.runId, t.key), index('tasks_session').on(t.sessionId), index('tasks_status').on(t.status), index('tasks_parent').on(t.parentTaskId)]
 );
 
 export const turns = sqliteTable(
@@ -188,7 +188,7 @@ export const turns = sqliteTable(
 		endedAt: integer('ended_at'),
 		createdAt: time('created_at')
 	},
-	(t) => [index('turns_session').on(t.sessionId)]
+	(t) => [index('turns_session').on(t.sessionId), index('turns_status').on(t.status), index('turns_task').on(t.taskId)]
 );
 
 export const messages = sqliteTable('messages', {
@@ -202,7 +202,7 @@ export const messages = sqliteTable('messages', {
 	status: text('status').$type<'queued' | 'delivered'>().notNull(),
 	createdAt: time('created_at'),
 	deliveredAt: integer('delivered_at')
-});
+}, (t) => [index('messages_run').on(t.runId, t.status)]);
 
 export const events = sqliteTable(
 	'events',
@@ -317,7 +317,7 @@ export const permissions = sqliteTable('permissions', {
 	status: text('status').$type<'pending' | 'allowed' | 'denied' | 'expired'>().notNull(),
 	createdAt: time('created_at'),
 	resolvedAt: integer('resolved_at')
-});
+}, (t) => [index('permissions_run').on(t.runId)]);
 
 export const skills = sqliteTable(
 	'skills',

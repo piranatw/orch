@@ -1,5 +1,5 @@
 import type { ModelInfo } from '../../shared/types.ts';
-import { clip, isAuto, mayWrite, num, obj, safeValue, str, type Access, type ProviderAdapter, type ProviderEvent } from './types.ts';
+import { clip, isAuto, mayWrite, num, obj, safeValue, str, type Access, type ProviderAdapter, type ProviderEvent, type QuotaReading } from './types.ts';
 
 const sandboxFor = (access: Access) => (mayWrite(access) ? 'workspace-write' : 'read-only');
 
@@ -14,13 +14,13 @@ export const codexAdapter: ProviderAdapter = {
 		reasoningSetting: true,
 		usage: true,
 		cost: false,
-		quota: false,
+		quota: true,
 		// Auto is unattended execution under the role's existing sandbox.
 		permissionModes: ['plan', 'edit', 'auto'],
 		notes: [
 			'codex exec rejects approval requests; use an interactive session to approve actions.',
 			'Instructions sent during a turn are queued for the next turn.',
-			'Quota is not reported by codex exec.'
+			'Quota is read on request from codex app-server; codex exec does not report it.'
 		]
 	},
 	helpChecks: [
@@ -150,6 +150,21 @@ export const codexAdapter: ProviderAdapter = {
 
 	isMissingSession: (output) => /no rollout found for thread id/i.test(output),
 
+	async readQuota(host, binary) {
+		// A read-only account request: no conversation is started and no prompt is sent.
+		const input = [
+			{ id: 'init', method: 'initialize', params: { clientInfo: { name: 'quota-reader', version: '1' } } },
+			{ method: 'initialized' },
+			{ id: 'quota', method: 'account/rateLimits/read' }
+		];
+		const result = await host.exec([binary, 'app-server'], {
+			input: input.map((message) => `${JSON.stringify(message)}\n`).join(''),
+			holdInputUntil: '"id":"quota"',
+			timeoutMs: 30_000
+		});
+		return parseCodexQuota(result.stdout);
+	},
+
 	async listModels(host, binary) {
 		const result = await host.exec([binary, 'debug', 'models'], { timeoutMs: 30_000 });
 		try {
@@ -169,3 +184,37 @@ export const codexAdapter: ProviderAdapter = {
 		}
 	}
 };
+
+const WINDOW_NAMES: Record<number, string> = { 300: 'five hour', 10_080: 'weekly' };
+
+/** Reads the answer to `account/rateLimits/read` from the app-server's output. */
+export function parseCodexQuota(output: string): QuotaReading[] {
+	let result: Record<string, unknown> = {};
+	for (const line of output.split('\n')) {
+		try {
+			const message = obj(JSON.parse(line));
+			if (message.id === 'quota') result = obj(message.result);
+		} catch {
+			// Not a protocol message.
+		}
+	}
+	// Older versions report one limit; newer ones list every metered limit.
+	const byId = Object.entries(obj(result.rateLimitsByLimitId));
+	const limits = byId.length ? byId : [['codex', result.rateLimits] as const];
+	return limits.flatMap(([id, raw]) => {
+		const limit = obj(raw);
+		const prefix = id === 'codex' ? '' : `${str(limit.limitName) || id} · `;
+		return (['primary', 'secondary'] as const).flatMap((slot) => {
+			const window = obj(limit[slot]);
+			if (!Object.keys(window).length) return [];
+			const minutes = num(window.windowDurationMins);
+			const reset = num(window.resetsAt);
+			return {
+				name: prefix + (minutes === null ? slot : (WINDOW_NAMES[minutes] ?? `${minutes} minutes`)),
+				usedPercent: num(window.usedPercent),
+				remainingPercent: null,
+				resetsAt: reset === null ? null : reset * 1000
+			};
+		});
+	});
+}

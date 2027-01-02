@@ -62,13 +62,19 @@ export function registerLibrary(app: App, router: Router): void {
 	router.add('GET', '/api/harness/roles', () => workflows.roleDefaults());
 	router.add('PUT', '/api/harness/roles', ({ body }) => workflows.setRoleDefaults(body));
 
+	// Anything unexpected in the database reads as the default chat.
+	const chatMode = () => (store.setting<unknown>('chatMode', 'desktop') === 'terminal' ? 'terminal' : 'desktop');
 	router.add('GET', '/api/settings', () => ({
 		providerDefaults: store.setting('providerDefaults', {}),
-		memoryInPrompts: store.setting('memoryInPrompts', true)
+		memoryInPrompts: store.setting('memoryInPrompts', true),
+		chatMode: chatMode()
 	}));
 	router.add('PUT', '/api/settings', ({ body }) => {
+		// Checked first, so a rejected request saves nothing.
+		if ('chatMode' in body && body.chatMode !== 'desktop' && body.chatMode !== 'terminal') throw httpError(400, 'Invalid chat mode');
 		if (body.providerDefaults) store.setSetting('providerDefaults', body.providerDefaults);
 		if (typeof body.memoryInPrompts === 'boolean') store.setSetting('memoryInPrompts', body.memoryInPrompts);
-		return { ok: true };
+		if ('chatMode' in body) store.setSetting('chatMode', body.chatMode);
+		return { ok: true, chatMode: chatMode() };
 	});
 }

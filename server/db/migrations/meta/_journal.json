@@ -8,6 +8,13 @@
       "when": 1798194159108,
       "tag": "0000_worthless_layla_miller",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798824771123,
+      "tag": "0001_resource_indexes",
+      "breakpoints": true
     }
   ]
 }

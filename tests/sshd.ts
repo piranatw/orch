@@ -1,7 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { connect, createServer, type AddressInfo } from 'node:net';
-import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { until } from './helpers.ts';
 
@@ -56,7 +55,8 @@ export async function startSshd(dir: string) {
 	);
 	return {
 		port,
-		username: userInfo().username,
+		// The system's own lookup: a Node from Nix cannot see directory (SSSD, LDAP) accounts.
+		username: execFileSync('/usr/bin/id', ['-un'], { encoding: 'utf8' }).trim(),
 		identityFile: join(dir, 'client_key'),
 		log: () => log,
 		stop: () => child.kill('SIGTERM')

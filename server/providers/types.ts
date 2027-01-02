@@ -100,6 +100,8 @@ export interface ProviderAdapter {
 	createParser(context: ParserContext): Parser;
 	isMissingSession(output: string): boolean;
 	listModels(host: Host, binary: string): Promise<{ models: ModelInfo[]; listed: boolean }>;
+	/** Asks the CLI for the account's current quota. Empty when it gives none. */
+	readQuota?(host: Host, binary: string): Promise<QuotaReading[]>;
 	hostNotes?(host: Host): Promise<string[]>;
 	/** Modes this installed version offers, read from its help. Defaults to the static list. */
 	permissionModes?(help: string): PermissionMode[];

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../server/app.ts';
 import { loadConfig } from '../server/config.ts';
+import type { Sampler } from '../server/resources/governor.ts';
 import { installFixtures } from './fixtures/install.ts';
 
 export interface TestServer {
@@ -23,14 +24,15 @@ export interface TestServer {
 }
 
 /** A real server on a random port with its own data folder, separate from any live one. */
-export async function startServer(port = 0, env: NodeJS.ProcessEnv = {}): Promise<TestServer> {
+export async function startServer(port = 0, env: NodeJS.ProcessEnv = {}, sampler?: Sampler): Promise<TestServer> {
 	const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aw-test-')));
 	const root = join(dir, 'root');
 	mkdirSync(root);
 	const socket = `aw-test-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
 	process.env.AW_TMUX_SOCKET = socket;
-	const config = () => loadConfig({ AW_HOME: join(dir, 'home'), AW_ROOTS: root, AW_PORT: String(port), ...env });
-	let running = createApp(config());
+	// How busy this computer is must not decide whether a test passes; its own tests turn the guard on.
+	const config = () => loadConfig({ AW_HOME: join(dir, 'home'), AW_ROOTS: root, AW_PORT: String(port), AW_RESOURCE_GUARD: 'off', ...env });
+	let running = createApp(config(), { sampler });
 	const listen = () => new Promise<void>((r) => running.server.listen(port, '127.0.0.1', () => r()));
 	await listen();
 
@@ -69,7 +71,7 @@ export async function startServer(port = 0, env: NodeJS.ProcessEnv = {}): Promis
 		},
 		async restart() {
 			await running.close();
-			running = createApp(config());
+			running = createApp(config(), { sampler });
 			await listen();
 			server.app = running.app;
 			server.url = `http://127.0.0.1:${(running.server.address() as AddressInfo).port}`;

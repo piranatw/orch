@@ -178,6 +178,11 @@ export const antigravityAdapter: ProviderAdapter = {
 		return { models, listed: models.length > 0 };
 	},
 
+	async readQuota(host, binary) {
+		const result = await host.exec([binary, 'usage'], { timeoutMs: 45_000 });
+		return result.code === 0 ? parseAgyUsage(result.stdout) : [];
+	},
+
 	async hostNotes(host) {
 		const home = await host.home();
 		const raw = await host.readFile(posix.join(home, '.gemini/antigravity-cli/settings.json'), 200_000).catch(() => null);
@@ -202,7 +207,8 @@ export function parseAgyUsage(output: string) {
 		.map(([group, limit, remaining, resets]) => ({
 			name: `${group.trim()} · ${limit.replace(/ Remaining$/i, '').trim()}`,
 			usedPercent: null,
-			remainingPercent: Number(remaining.replace('%', '')),
+			// Anything but a plain number is unknown, not zero.
+			remainingPercent: /^\d+(\.\d+)?%$/.test(remaining.trim()) ? parseFloat(remaining) : null,
 			resetsAt: resets?.trim() ? Date.parse(resets.trim()) || null : null
 		}));
 }

@@ -104,6 +104,8 @@ describe('terminals', () => {
 		const headers = { origin: s.url, cookie: s.cookie };
 
 		const first = (await openSocket(path, headers)) as Exclude<Awaited<ReturnType<typeof openSocket>>, number>;
+		// tmux discards what is typed before its client is on screen.
+		await until(() => first.output(), 10_000, 'the terminal to appear');
 		first.ws.send(JSON.stringify({ type: 'input', data: 'export AW_MARK=kept; pwd > where.txt\r' }));
 		await until(() => {
 			try {
@@ -115,6 +117,7 @@ describe('terminals', () => {
 		first.ws.close();
 
 		const second = (await openSocket(path, headers)) as typeof first;
+		await until(() => second.output(), 10_000, 'the terminal to appear');
 		second.ws.send(JSON.stringify({ type: 'input', data: 'echo "$AW_MARK" > again.txt\r' }));
 		await until(() => {
 			try {

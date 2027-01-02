@@ -24,6 +24,7 @@ import { clip, type Access } from '../providers/types.ts';
 import { sha256 } from '../security/auth.ts';
 import { confine } from '../security/paths.ts';
 import { redact, redactValue } from '../security/redact.ts';
+import type { Governor, JobRequest } from '../resources/governor.ts';
 import type { Skills } from '../skills/service.ts';
 import { newId, type SessionRow, type Store } from '../store.ts';
 import type { Terminals } from '../terminals/service.ts';
@@ -73,6 +74,7 @@ export interface EngineDeps {
 	workflows: Workflows;
 	terminals: Terminals;
 	changes: Changes;
+	governor: Governor;
 }
 
 const stageOf = (kind: string): Stage | null =>
@@ -115,9 +117,22 @@ export class Engine {
 	private waiting = new Map<string, (allowed: boolean) => void>();
 	private timer: NodeJS.Timeout | null = null;
 	private stopped = false;
+	/** Work that has to wait for room on a computer, oldest first. */
+	private held = new Map<string, { runId: string; reason: string }>();
 
 	constructor(private deps: EngineDeps) {
-		deps.runner.onFinished = (outcome) => this.turnFinished(outcome);
+		deps.runner.onFinished = async (outcome) => {
+			try {
+				await this.turnFinished(outcome);
+			} finally {
+				this.wakeHeld();
+			}
+		};
+		deps.governor.isWaiting = () => this.held.size > 0;
+		deps.governor.onTick = () => {
+			this.shed();
+			this.wakeHeld();
+		};
 	}
 
 	private get db() {
@@ -328,11 +343,14 @@ export class Engine {
 		if (existing) return existing;
 		const { team, policies } = run.definition;
 		const writes = role.kind === 'implementer' || team.mode === 'solo';
-		const cwd = await this.deps.changes.directory(run.id, project, role, writes && policies.workerAccess === 'edit');
 		const all = this.sessions(run.id);
 		if (all.filter((s) => s.note !== SUPERSEDED).length >= policies.maxAgents) {
 			throw new Error(`The limit of ${policies.maxAgents} agents for this run is reached`);
 		}
+		const edits = writes && policies.workerAccess === 'edit';
+		const moved = await this.place(run, project, role, edits);
+		const cwd = moved?.cwd ?? (await this.deps.changes.directory(run.id, project, role, edits));
+		if (moved) role = moved.role;
 		const root = all.find((s) => s.roleId === team.orchestrator.id);
 		const planner = team.planner ? all.find((s) => s.roleId === team.planner!.id) : undefined;
 		const above = parent ?? (role.kind === 'orchestrator' ? undefined : role.kind === 'planner' ? root : (planner ?? root));
@@ -353,6 +371,32 @@ export class Engine {
 			depth: above ? above.depth + 1 : 0,
 			note: ADAPTERS[role.provider].capabilities.permissionRequests ? '' : 'Approval requests cannot be answered from here.'
 		});
+	}
+
+	/**
+	 * Moves a role that has not started yet to another computer, only while this one is busy
+	 * and only to computers you allowed for the project. Running work is never moved.
+	 */
+	private async place(run: RunRow, project: Project, role: RoleSpec, edits: boolean): Promise<{ role: RoleSpec; cwd: string } | null> {
+		if (run.definition.team.mode !== 'team' || (role.kind !== 'implementer' && role.kind !== 'reviewer')) return null;
+		// Without an isolated worktree the work has to happen in the project folder itself.
+		if (edits && this.deps.changes.state(run.id).mode !== 'worktree') return null;
+		const target = await this.deps.governor.place(project.id, role);
+		if (!target) return null;
+		const next = { ...role, machineId: target.machineId, cwd: target.cwd };
+		const name = this.deps.machines.get(target.machineId).name;
+		const about = { runId: run.id, projectId: project.id };
+		try {
+			const cwd = await this.deps.changes.directory(run.id, project, next, edits);
+			this.deps.changes.patch(run.id, { placed: { ...this.deps.changes.state(run.id).placed, [role.id]: role } });
+			const message = `${role.name} works on ${name}, because ${target.reason}`;
+			this.deps.governor.note('place', message, about);
+			this.deps.store.addEvent({ runId: run.id, type: 'system', payload: { message } });
+			return { role: next, cwd };
+		} catch (error) {
+			this.deps.governor.note('problem', `${role.name} stays here; ${name} could not be used: ${(error as Error).message}`, about);
+			return null;
+		}
 	}
 
 	private insertTask(run: RunRow, spec: { kind: string; round: number; sessionId: string; title: string; instructions: string; key: string; parentTaskId?: string | null; files?: string[] }) {
@@ -594,6 +638,9 @@ export class Engine {
 
 	private async advance(runId: string): Promise<void> {
 		for (;;) {
+			// Read before anything is decided, so that the rest happens without interruption.
+			await this.deps.governor.refresh();
+			if (this.stopped || !this.deps.store.open) return;
 			let run = this.row(runId);
 			if (run.stage === 'manual') return;
 			const over = TERMINAL_STATUSES.includes(run.status);
@@ -622,6 +669,8 @@ export class Engine {
 			const sharedFolder = this.deps.changes.state(runId).mode !== 'worktree';
 			const running = tasks.filter((x) => ACTIVE.includes(x.status));
 			let slots = run.definition.policies.maxConcurrency - running.length;
+			let started = running.length;
+			let waits = false;
 			let writing = running.some(writer);
 			const busy = new Set(running.map((x) => x.sessionId));
 			const allowed = gate ? new Set(this.planningTasks(run).map((x) => x.id)) : null;
@@ -631,12 +680,17 @@ export class Engine {
 				// A session runs one turn at a time, and writers never share a folder concurrently.
 				if (busy.has(task.sessionId) || this.deps.runner.isBusy(task.sessionId)) continue;
 				if (sharedFolder && writer(task) && writing) continue;
+				if (!this.reserve(run, task)) {
+					waits = true;
+					continue;
+				}
+				started++;
 				busy.add(task.sessionId);
 				writing ||= writer(task);
 				slots--;
-				this.updateTask(task.id, { status: 'running' });
 				void this.dispatch(task.id);
 			}
+			if (!over) this.holdClock(runId, waits && !started);
 
 			if (over) return;
 			if (gate) return this.holdAtGate(runId);
@@ -661,8 +715,19 @@ export class Engine {
 			if (run.stage === 'implement' || run.stage === 'solo' || delegatedPlan) {
 				if (this.deps.changes.evidence(runId, run.round)?.status !== 'done') {
 					const root = this.sessions(runId)[0];
+					const request = { runId, projectId: run.projectId, machineId: this.project(run.projectId).machineId, title: `Checks of ${run.title}` };
+					const heavy = run.definition.policies.checkCommands.length > 0;
+					const verdict = heavy ? this.deps.governor.admit(request) : { ok: true as const };
+					if (!verdict.ok) {
+						this.hold(`checks:${runId}`, runId, verdict.reason);
+						if (root) this.showWaiting(root.id, verdict.reason);
+						return this.holdClock(runId, true);
+					}
+					this.held.delete(`checks:${runId}`);
+					this.holdClock(runId, false);
 					if (root) this.deps.store.updateSession(root.id, { status: 'reviewing', activity: 'Collecting changes and running checks' });
-					await this.deps.changes.collect(runId, run.round, this.project(run.projectId), run.definition);
+					const collect = () => this.deps.changes.collect(runId, run.round, this.project(run.projectId), run.definition);
+					await (heavy ? this.deps.governor.check(request, collect) : collect());
 					if (this.stopped || TERMINAL_STATUSES.includes(this.row(runId).status)) return;
 				}
 			}
@@ -670,6 +735,81 @@ export class Engine {
 			await this.applyStep(runId, nextStep(run.definition, stage, run.round, results));
 			// A finished run loops once more so that waiting follow-up messages are delivered.
 		}
+	}
+
+	// Room on the computer -----------------------------------------------------
+
+	/** Checks the limits and marks the task as running in one transaction; that mark is the reservation. */
+	private reserve(run: RunRow, task: TaskRow): boolean {
+		const session = this.deps.store.session(task.sessionId)!;
+		const request: JobRequest = { runId: run.id, projectId: run.projectId, machineId: session.machineId, title: `${session.name}: ${task.title}` };
+		const verdict = this.db.$client
+			.transaction(() => {
+				const answer = this.deps.governor.admit(request);
+				if (answer.ok) this.updateTask(task.id, { status: 'running' });
+				return answer;
+			})
+			.immediate();
+		if (verdict.ok) {
+			this.held.delete(task.id);
+			return true;
+		}
+		this.hold(task.id, run.id, verdict.reason);
+		this.showWaiting(session.id, verdict.reason);
+		return false;
+	}
+
+	private hold(key: string, runId: string, reason: string) {
+		this.held.set(key, { runId, reason });
+		this.deps.governor.watch();
+	}
+
+	private showWaiting(sessionId: string, reason: string) {
+		const activity = `Waiting for room: ${reason}`;
+		if (this.deps.store.session(sessionId)?.activity !== redact(activity).slice(0, 300)) this.deps.store.updateSession(sessionId, { activity });
+	}
+
+	/** Time in which a run could not do anything is not charged to its budget. */
+	private holdClock(runId: string, waiting: boolean) {
+		const state = this.deps.changes.state(runId);
+		if (waiting && !state.heldSince) this.deps.changes.patch(runId, { heldSince: Date.now() });
+		if (waiting || !state.heldSince) return;
+		const since = state.activeSince ?? this.row(runId).createdAt;
+		this.deps.changes.patch(runId, { heldSince: null, activeSince: since + Date.now() - Math.max(since, state.heldSince) });
+	}
+
+	/** Looks again at everything that waits for room. */
+	wakeHeld() {
+		const runs = new Set([...this.held.values()].map((x) => x.runId));
+		this.held.clear();
+		if (this.stopped || !this.deps.store.open) return;
+		for (const id of runs) void this.schedule(id);
+	}
+
+	waitingForRoom() {
+		const waiting = new Map([...this.held.values()].map((x) => [x.runId, x.reason]));
+		return [...waiting].map(([runId, reason]) => ({ runId, title: this.row(runId).title, reason }));
+	}
+
+	/** Stops the newest local agent when the computer is in trouble. Its step continues later. */
+	private shed() {
+		const reason = this.deps.governor.shedReason();
+		if (!reason) return;
+		const open = (x: TaskRow) => !TERMINAL_STATUSES.includes(x.status);
+		const task = this.db.select().from(t.tasks).where(inArray(t.tasks.status, ACTIVE)).orderBy(desc(t.tasks.updatedAt)).all().find((x) => {
+			const session = this.deps.store.session(x.sessionId)!;
+			return (
+				this.deps.machines.get(session.machineId).kind === 'local' && session.status === 'running' && this.deps.runner.isBusy(session.id) &&
+				!x.result?.stopped && !x.result?.steered && !x.result?.paused && !x.result?.shed && !this.tasks(x.runId).some((c) => c.parentTaskId === x.id && open(c))
+			);
+		});
+		if (!task) return;
+		const session = this.deps.store.session(task.sessionId)!;
+		this.updateTask(task.id, { result: { ...task.result, shed: reason } });
+		const message = `${session.name} was stopped to protect the server: ${reason}`;
+		this.deps.governor.shed(message, { runId: task.runId, projectId: this.row(task.runId).projectId });
+		this.deps.store.addEvent({ runId: task.runId, sessionId: session.id, type: 'system', payload: { resource: 'pressure', message } });
+		void this.deps.runner.stop(session.id, 'terminate').catch(() => {});
 	}
 
 	/** True while a retry is paused; the run is looked at again when the pause ends. */
@@ -926,6 +1066,23 @@ export class Engine {
 				return done();
 			}
 		}
+		if (previous.shed) {
+			const reason = String(previous.shed);
+			delete previous.shed;
+			if (!outcome.ok) {
+				const sheds = Number(previous.sheds ?? 0) + 1;
+				if (sheds > this.deps.governor.settings.maxSheds) {
+					const error = `Stopped ${sheds} times to protect the server (${reason}). Resume it when the server is less busy.`;
+					this.updateTask(task.id, { status: 'interrupted', error, result: { ...previous, sheds } });
+					this.deps.store.updateSession(session.id, { status: 'interrupted', activity: error });
+					return done();
+				}
+				const wait = this.deps.governor.backoff(sheds);
+				this.repeat({ ...task, result: previous }, session, `It was stopped because the server was short of resources: ${reason}.`, { sheds, retryAt: Date.now() + wait });
+				this.deps.store.updateSession(session.id, { activity: `Stopped to protect the server; continues in ${Math.ceil(wait / 1000)}s` });
+				return done();
+			}
+		}
 		if (outcome.missingSession && !previous.fellBack) {
 			this.replaceSession(session, task);
 			return done();
@@ -941,6 +1098,7 @@ export class Engine {
 			this.deps.store.updateSession(session.id, { activity: `Temporary problem; retry ${retries + 1} of ${this.retryDelays.length} in ${Math.ceil(wait / 1000)}s` });
 			return done();
 		}
+		if (!outcome.ok && !outcome.interrupted && (await this.bringHome(task, session, outcome.error ?? ''))) return done();
 		if (!outcome.ok) {
 			this.updateTask(task.id, { status: outcome.interrupted ? 'interrupted' : 'failed', error: outcome.error });
 			return done();
@@ -1036,15 +1194,18 @@ export class Engine {
 	}
 
 	/** The provider lost the conversation: start a clearly labelled new one from the handoffs. */
-	private replaceSession(session: SessionRow, task: TaskRow) {
-		this.deps.store.updateSession(session.id, { note: SUPERSEDED, status: 'failed', activity: 'Native conversation is no longer available' });
+	private replaceSession(session: SessionRow, task: TaskRow, home?: { role: RoleSpec; cwd: string }) {
+		this.deps.store.updateSession(session.id, { note: SUPERSEDED, status: 'failed', activity: home ? 'The other computer could not be used' : 'Native conversation is no longer available' });
 		const { id: _id, createdAt: _created, mcpTokenHash: _hash, ...copy } = session;
 		const next = this.deps.store.createSession({
 			...copy,
+			...(home ? { role: home.role, machineId: home.role.machineId, cwd: home.cwd } : {}),
 			name: `${session.name} (new session)`,
 			nativeSessionId: null,
 			status: 'queued',
-			note: 'New session initialised from the saved handoff; the original conversation was unavailable.',
+			note: home
+				? 'Moved back to this server; the other computer could not start it.'
+				: 'New session initialised from the saved handoff; the original conversation was unavailable.',
 			activity: 'Queued',
 			startedAt: null,
 			endedAt: null
@@ -1056,8 +1217,28 @@ export class Engine {
 			.set({ sessionId: next.id })
 			.where(and(eq(t.messages.sessionId, session.id), or(eq(t.messages.status, 'queued'), inArray(t.messages.id, earlier))))
 			.run();
-		this.updateTask(task.id, { sessionId: next.id, status: 'queued', attempt: task.attempt + 1, result: { ...task.result, fellBack: true, repair: false } });
+		this.updateTask(task.id, { sessionId: next.id, status: 'queued', attempt: task.attempt + 1, result: { ...task.result, fellBack: true, repair: false, ...(home ? { retries: 0, retryAt: 0 } : {}) } });
 		this.deps.store.addEvent({ runId: task.runId, sessionId: next.id, type: 'system', payload: { message: next.note, replaces: session.id } });
+	}
+
+	/** A moved role that never managed to start anywhere else starts here after all. */
+	private async bringHome(task: TaskRow, session: SessionRow, error: string): Promise<boolean> {
+		const state = this.deps.changes.state(task.runId);
+		const role = state.placed?.[session.roleId];
+		if (!role || session.machineId === role.machineId) return false;
+		// Once a process existed there, it may have done part of the work.
+		if (this.db.select().from(t.turns).where(eq(t.turns.sessionId, session.id)).all().some((turn) => turn.pid !== null)) return false;
+		const run = this.row(task.runId);
+		const { [role.id]: _left, ...workers } = state.workers;
+		this.deps.changes.patch(run.id, { workers });
+		const edits = writesByRole(run, session) && run.definition.policies.workerAccess === 'edit';
+		const cwd = await this.deps.changes.directory(run.id, this.project(run.projectId), role, edits);
+		const name = this.deps.machines.get(session.machineId).name;
+		this.replaceSession(session, task, { role, cwd });
+		const message = `${role.name} could not start on ${name} and returns to this server: ${clip(error, 300)}`;
+		this.deps.governor.note('problem', message, { runId: run.id, projectId: run.projectId });
+		this.deps.store.addEvent({ runId: run.id, type: 'system', payload: { resource: 'worker', message } });
+		return true;
 	}
 
 	private finishRun(runId: string, status: Extract<Status, 'completed' | 'failed' | 'interrupted'>, detail: { answer?: string; blocker?: string }) {
@@ -1295,7 +1476,7 @@ export class Engine {
 		if (run.blocker?.startsWith('The correction budget')) definition.policies.maxCorrectionRounds += 1;
 		for (const task of broken) {
 			if (task.kind === 'message') continue;
-			this.updateTask(task.id, { status: 'queued', attempt: task.attempt + 1, error: null, result: { ...task.result, repair: false, retries: 0, retryAt: 0, stopped: 0, steered: false } });
+			this.updateTask(task.id, { status: 'queued', attempt: task.attempt + 1, error: null, result: { ...task.result, repair: false, retries: 0, retryAt: 0, sheds: 0, stopped: 0, steered: false } });
 			this.deps.store.updateSession(task.sessionId, { status: 'queued', activity: 'Queued for retry' });
 		}
 		this.updateRun(runId, {
@@ -1303,7 +1484,7 @@ export class Engine {
 			blocker: null,
 			finalAnswer: null,
 			definition,
-			workspaceState: { ...run.workspaceState, activeSince: Date.now() }
+			workspaceState: { ...run.workspaceState, activeSince: Date.now(), heldSince: null }
 		});
 		this.deps.store.addEvent({ runId, type: 'system', payload: { message: 'Resumed by you' } });
 		this.watchBudgets();
@@ -1449,7 +1630,8 @@ export class Engine {
 	private budgetBlocker(run: RunRow): string | null {
 		const { maxRuntimeMinutes, maxTotalTokens } = run.definition.policies;
 		const since = Number(run.workspaceState.activeSince ?? run.createdAt);
-		if (Date.now() - since - this.waitedForYou(run.id, since) > maxRuntimeMinutes * 60_000) return `The runtime budget of ${maxRuntimeMinutes} minute(s) is used up`;
+		const until = Number(run.workspaceState.heldSince ?? Date.now());
+		if (until - since - this.waitedForYou(run.id, since) > maxRuntimeMinutes * 60_000) return `The runtime budget of ${maxRuntimeMinutes} minute(s) is used up`;
 		if (maxTotalTokens > 0) {
 			// Only reported usage can be counted.
 			const used = this.db
@@ -1500,14 +1682,14 @@ export class Engine {
 			const turn = this.db.select().from(t.turns).where(eq(t.turns.taskId, task.id)).orderBy(desc(t.turns.createdAt), desc(sql`rowid`)).get();
 			// A turn that belongs to an earlier attempt does not count as this one.
 			// A paused turn is repeated unless it managed to finish first.
-			const paused = Boolean(task.result?.paused) && turn?.status !== 'completed';
+			const paused = Boolean(task.result?.paused || task.result?.shed) && turn?.status !== 'completed';
 			// Steer and Stop mark a working task, so its newer timestamp does not mean a newer attempt.
 			if (turn && (task.result?.steered || task.result?.stopped)) {
 				if (turn.status !== 'running') {
 					void this.turnFinished({ turnId: turn.id, sessionId: task.sessionId, taskId: task.id, ok: false, text: '', error: null, missingSession: false, interrupted: true });
 				}
 			} else if (!turn || (paused && turn.status !== 'running') || (!paused && turn.createdAt < task.updatedAt)) {
-				this.updateTask(task.id, { status: 'queued' });
+				this.updateTask(task.id, { status: 'queued', result: task.result?.shed ? { ...task.result, shed: null } : task.result });
 			} else if (turn.status === 'completed') {
 				const text = this.deps.store
 					.events({ sessionId: task.sessionId, limit: 100_000 })

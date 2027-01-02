@@ -29,8 +29,11 @@ export async function startJob(host: Host, dir: string, spec: JobSpec): Promise<
 		.map(([name, value]) => `export ${name}=${shellQuote(value)}\n`)
 		.join('');
 	if (env) await host.writeFile(posix.join(dir, 'env'), env, 0o600);
-	return host.startDetached(['/bin/sh', runner, dir]);
+	return host.startDetached(await host.contain(['/bin/sh', runner, dir], { name: jobScope(dir) }));
 }
+
+/** Name of the systemd scope a local job runs in. */
+export const jobScope = (dir: string) => `orch-job-${posix.basename(dir)}`;
 
 export interface JobPoll {
 	data: Buffer;
@@ -56,7 +59,13 @@ export function jobAlive(host: Host, pid: number, dir: string): Promise<boolean>
 	return host.isAlive(pid, dir);
 }
 
+/** How many processes of the job were ended because its memory allowance was used up. */
+export async function jobOutOfMemory(host: Host, dir: string): Promise<number> {
+	return Number((await host.readFrom(posix.join(dir, 'oom'), 0, 32)).toString().trim()) || 0;
+}
+
 /** Removes raw logs once their redacted content is in the database. */
 export async function cleanJob(host: Host, dir: string): Promise<void> {
+	await host.release(jobScope(dir)).catch(() => {});
 	await host.remove(dir).catch(() => {});
 }
